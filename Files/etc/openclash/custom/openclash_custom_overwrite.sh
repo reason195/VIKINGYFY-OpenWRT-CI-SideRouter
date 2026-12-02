@@ -132,6 +132,15 @@ ruby -ryaml -rYAML -I /usr/share/openclash -E UTF-8 -e '
       g["proxies"] = g["proxies"].dup
       g["proxies"].insert(idx, "备用策略")
     end
+
+    # 微软服务固定走备用策略：mihomo 的 select 组以 proxies 首项为默认值，
+    # 订阅每次重建都会把首项重置成「默认代理」，微软流量就跟着默认代理走了。
+    # 把「备用策略」提到首位，重建后仍默认独享备用线路；用户手动改过则被
+    # profile.store-selected 记住，不会被这里覆盖。
+    ms = groups.find { |g| g.is_a?(Hash) && g["name"] == "微软服务" }
+    if ms && ms["proxies"].is_a?(Array) && ms["proxies"].include?("备用策略")
+      ms["proxies"] = ["备用策略"] + (ms["proxies"] - ["备用策略"])
+    end
   end
 
   YAML.dump(data, path)
