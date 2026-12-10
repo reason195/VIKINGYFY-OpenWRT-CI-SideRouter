@@ -282,7 +282,7 @@ expected.each do |path, wanted|
 end
 # 订阅源/规则源域名必须返回真实 IP 且走国内 DoH 直连，否则首启拉订阅会死锁。
 fake_filter = Array(v.dig('dns', 'fake-ip-filter'))
-required_fake = ['+.tohno-0.top', '+.de5.net', '+.github.com', '+.jsdelivr.net']
+required_fake = ['+.tohno-0.top', '+.de5.net', '+.github.com', '+.jsdelivr.net', '+.telegram.org']
 missing_fake = required_fake.reject { |d| fake_filter.include?(d) }
 puts(missing_fake.empty? ? 'PASS dns.fake-ip-filter' : "FAIL dns.fake-ip-filter: missing=#{missing_fake.inspect}")
 policy = v.dig('dns', 'nameserver-policy') || {}

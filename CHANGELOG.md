@@ -1,3 +1,23 @@
+# 变更记录（2026-12-10）：Telegram 域名纳入 fake-ip 白名单（修 DNS 污染导致的自签证书）
+
+**背景**：2026-12-10 22:01 网关报 `[telegram] channel exited: ... DEPTH_ZERO_SELF_SIGNED_CERT`。排查确认：本机 OpenClash fake-ip 把 `api.telegram.org` 解析成 `198.18.0.4`，TLS 拿到自签证书，Telegram 通道只能靠「备用 API IP」兜底恢复；19:49–20:00 还有一段 `UND_ERR_CONNECT_TIMEOUT` 退避。
+
+## 改动
+
+- `Files/etc/openclash/custom/openclash_custom_fake_filter.list`：新增 `+.telegram.org`、`+.t.me`、`+.telegram.me`、`+.telegram-cdn.org`、`+.cdn-telegram.org`。
+- `Files/etc/openclash/custom/openclash_custom_overwrite.sh`：新增 ruby 注入，把上述域名补进 `dns.fake-ip-filter`（与 Tailscale 段同款双保险）。
+- `Scripts/verify_flash.py`：`required_fake` 增加 `+.telegram.org`。
+
+## 只修解析，不改路由
+
+Telegram 目标 IP 在境外，仍按规则集走代理；未加 `DIRECT` 规则。
+
+## 实机验证（旁路由 192.168.1.2）
+
+- 修复后 `api.telegram.org` → `149.154.166.110`、`telegram.org`/`t.me` → `149.154.167.99`
+- HTTPS 全部 `ssl_verify_result=0`；Clash `PUT /configs?force=true` 热加载，未重启
+- 网关侧 22:02 之后 0 次 `channel exited`
+
 # 变更记录（2026-11-22）：Tailscale 切换到官方包 + LuCI 面板（有 Web 管理页）
 
 **背景**：先前用「官方静态二进制放 /overlay + 自建 init/bootstrap + cron」方案，能用但没有 Web 面板，管理要去云端 admin。仓库其实一直在 `Packages.sh` 拉 `asvow/luci-app-tailscale`（社区面板），只是 `GENERAL.txt` 没选中。用户要面板，故切换。
