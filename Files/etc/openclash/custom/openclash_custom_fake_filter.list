@@ -15,7 +15,6 @@
 +.githubusercontent.com
 +.githubassets.com
 +.jsdelivr.net
-
 # Telegram：DNS 污染时 api.telegram.org 会落进 fake-ip，TLS 拿到自签证书
 # （26.12.10 实测 DEPTH_ZERO_SELF_SIGNED_CERT → channel exited 后靠备用 IP 恢复）。
 +.telegram.org
@@ -23,3 +22,6 @@
 +.telegram.me
 +.telegram-cdn.org
 +.cdn-telegram.org
+# OpenClaw 模型目录：gateway 的 SSRF 防护拒绝 198.18.x 特殊用途地址，
+# 解析成 fake-ip 时远程模型目录刷新必然失败（blocked URL fetch: remote-model-catalog）。
++.catalog.openclaw.ai
