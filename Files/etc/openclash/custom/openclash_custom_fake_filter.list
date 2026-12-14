@@ -10,18 +10,9 @@
 # 这里的条目是离线兜底/已知机场。
 +.tohno-0.top
 +.de5.net
-+.aisaka-taiga.com
-+.github.com
-+.githubusercontent.com
-+.githubassets.com
-+.jsdelivr.net
-# Telegram：DNS 污染时 api.telegram.org 会落进 fake-ip，TLS 拿到自签证书
-# （26.12.10 实测 DEPTH_ZERO_SELF_SIGNED_CERT → channel exited 后靠备用 IP 恢复）。
-+.telegram.org
-+.t.me
-+.telegram.me
-+.telegram-cdn.org
-+.cdn-telegram.org
+# 注：主路由做默认网关 + 198.18.0.0/16 静态路由指向旁路由的架构下，
+# github / jsdelivr / telegram 等境外域名不能放进 fake-ip-filter，否则客户端拿到
+# 真实 IP 后会直接经主路由出站并绕过旁路由代理。
 # OpenClaw 模型目录：gateway 的 SSRF 防护拒绝 198.18.x 特殊用途地址，
 # 解析成 fake-ip 时远程模型目录刷新必然失败（blocked URL fetch: remote-model-catalog）。
 +.catalog.openclaw.ai

@@ -280,14 +280,14 @@ expected.each do |path, wanted|
     puts "FAIL #{path.join('.')}: expected=#{wanted.inspect} actual=#{actual.inspect}"
   end
 end
-# 订阅源/规则源域名必须返回真实 IP 且走国内 DoH 直连，否则首启拉订阅会死锁。
+# 订阅源域名必须返回真实 IP 且走国内 DoH 直连，否则首启拉订阅会死锁。
 fake_filter = Array(v.dig('dns', 'fake-ip-filter'))
-required_fake = ['+.tohno-0.top', '+.de5.net', '+.github.com', '+.jsdelivr.net', '+.telegram.org', '+.catalog.openclaw.ai']
+required_fake = ['+.tohno-0.top', '+.de5.net', '+.catalog.openclaw.ai']
 missing_fake = required_fake.reject { |d| fake_filter.include?(d) }
 puts(missing_fake.empty? ? 'PASS dns.fake-ip-filter' : "FAIL dns.fake-ip-filter: missing=#{missing_fake.inspect}")
 policy = v.dig('dns', 'nameserver-policy') || {}
 direct_dns = ['https://doh.pub/dns-query', 'https://dns.alidns.com/dns-query']
-required_domains = ['+.tohno-0.top', '+.de5.net', '+.github.com', '+.jsdelivr.net']
+required_domains = ['+.tohno-0.top', '+.de5.net']
 covered = required_domains.select do |domain|
   policy.any? do |key, servers|
     key.to_s.split(',').map(&:strip).include?(domain) && (Array(servers) & direct_dns).any?

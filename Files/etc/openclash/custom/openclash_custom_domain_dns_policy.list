@@ -18,6 +18,6 @@
 # 指向国内 DoH 直连，与 fake-ip-filter 的同类条目配套（那边负责返回真实 IP）。
 # 换机场时由构建期 Scripts/openclash_sub_domains.py 从 MihomoPro.yaml 的
 # proxy-providers 自动补齐；这里保留已知域名作离线兜底。
-"+.tohno-0.top,+.de5.net,+.aisaka-taiga.com,+.github.com,+.githubusercontent.com,+.githubassets.com,+.jsdelivr.net":
+"+.tohno-0.top,+.de5.net":
   - https://doh.pub/dns-query
   - https://dns.alidns.com/dns-query

@@ -56,5 +56,16 @@ _drop_wan_ref rule src wan
 _drop_wan_ref rule dest wan
 unset _round _hit _i
 
+# --- 注册 lan6 公网 IPv6 入站防护脚本 ---
+# 旁路由开启 lan6 获取公网 IPv6 供 Tailscale P2P 使用时，input_lan 默认放行所有
+# br-lan 入站，若主路由为 IPv6 中继模式会暴露 SSH/LuCI/DNS。此 include 在每次
+# fw4 reload 后将外部非授权 IPv6 丢弃，仅放行 link-local/ULA、ICMPv6、546 与 41641。
+chmod +x /etc/fw4-ipv6-protect.sh 2>/dev/null
+if [ -z "$(uci -q get firewall.ipv6_protect)" ]; then
+	uci set firewall.ipv6_protect=include
+	uci set firewall.ipv6_protect.type='script'
+	uci set firewall.ipv6_protect.path='/etc/fw4-ipv6-protect.sh'
+fi
+
 uci commit firewall
 exit 0

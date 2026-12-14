@@ -32,3 +32,13 @@ config interface 'lan'
 	# 客户端的 DNS 仍由 dnsmasq/OpenClash 接管，见 /etc/config/dhcp 与 redirect_dns。
 	list dns '192.168.1.1'
 	list dns '223.5.5.5'
+
+# 旁路由本机获取公网 IPv6（用于 Tailscale IPv6 P2P 穿透 CGNAT）：
+# 只以 DHCPv6/SLAAC 客户端模式向主路由获取地址与默认路由，不请求 PD 前缀，
+# peerdns=0 避免覆盖本机 DNS；配合 /etc/fw4-ipv6-protect.sh 封锁外部 IPv6 入站（仅放行 ICMPv6 / 546 / Tailscale 41641）。
+config interface 'lan6'
+	option proto 'dhcpv6'
+	option device '@lan'
+	option reqaddress 'try'
+	option reqprefix 'no'
+	option peerdns '0'
