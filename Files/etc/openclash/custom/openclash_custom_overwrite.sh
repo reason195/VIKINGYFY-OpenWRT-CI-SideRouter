@@ -182,4 +182,61 @@ ruby -ryaml -rYAML -I /usr/share/openclash -E UTF-8 -e '
 # 注：主路由当网关 + 198.18.0.0/16 静态路由架构下，不再把 Telegram 注入 fake-ip-filter，
 # 确保客户端通过 198.18.x.x fake-ip 路由到旁路由走代理。
 
+# Google Play 下载/跳转域名强制返回 fake-ip 并走谷歌服务代理：
+# 这些域名被 rule-set:China / oc-cn-domain 收录，blacklist 模式下会返回真实海外 IP（142.251.x.x），
+# 在「主路由当网关 + 198.18.0.0/16 静态路由」架构下会绕过旁路由直走主路由被墙。
+# 改为 fake-ip-filter-mode: rule，把 Google Play 下载域名置顶为 fake-ip，再把其余黑名单转为 real-ip。
+ruby -ryaml -rYAML -I /usr/share/openclash -E UTF-8 -e '
+  path = ARGV[0]
+  data = YAML.load_file(path)
+  gp_rules = [
+    ["DOMAIN-SUFFIX", "googleapis.cn"],
+    ["DOMAIN-SUFFIX", "xn--ngstr-lra8j.com"],
+    ["DOMAIN-SUFFIX", "gvt1.com"],
+    ["DOMAIN-SUFFIX", "gvt2.com"],
+    ["DOMAIN-SUFFIX", "gvt3.com"],
+    ["DOMAIN", "dl.google.com"],
+  ]
+  dns = data["dns"]
+  if dns.is_a?(Hash)
+    old = Array(dns["fake-ip-filter"])
+    out = gp_rules.map { |t, d| "#{t},#{d},fake-ip" }
+    old.each do |item|
+      s = item.to_s.strip
+      next if s.empty? || s == "MATCH,fake-ip"
+      if s.end_with?(",real-ip") || s.end_with?(",fake-ip")
+        out << s unless out.include?(s)
+      elsif s.start_with?("rule-set:")
+        r = "RULE-SET,#{s.sub(/^rule-set:/, "")},real-ip"
+        out << r unless out.include?(r)
+      elsif s.start_with?("geosite:")
+        r = "GEOSITE,#{s.sub(/^geosite:/, "")},real-ip"
+        out << r unless out.include?(r)
+      elsif s.start_with?("+.")
+        r = "DOMAIN-SUFFIX,#{s.sub(/^\+\./, "")},real-ip"
+        out << r unless out.include?(r)
+      elsif s.include?("*")
+        r = "DOMAIN-WILDCARD,#{s},real-ip"
+        out << r unless out.include?(r)
+      else
+        r = "DOMAIN,#{s},real-ip"
+        out << r unless out.include?(r)
+      end
+    end
+    out << "MATCH,fake-ip"
+    dns["fake-ip-filter-mode"] = "rule"
+    dns["fake-ip-filter"] = out
+  end
+  rules = data["rules"]
+  if rules.is_a?(Array)
+    groups = Array(data["proxy-groups"]).map { |g| g.is_a?(Hash) ? g["name"] : nil }.compact
+    target = groups.include?("谷歌服务") ? "谷歌服务" : "默认代理"
+    gp_rules.reverse_each do |t, d|
+      prefix = "#{t},#{d},"
+      rules.unshift("#{prefix}#{target}") unless rules.any? { |x| x.to_s.start_with?(prefix) }
+    end
+  end
+  YAML.dump(data, path)
+' "$CONFIG_FILE" 2>/dev/null || true
+
 exit 0
