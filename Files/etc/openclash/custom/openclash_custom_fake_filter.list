@@ -16,3 +16,6 @@
 # OpenClaw 模型目录：gateway 的 SSRF 防护拒绝 198.18.x 特殊用途地址，
 # 解析成 fake-ip 时远程模型目录刷新必然失败（blocked URL fetch: remote-model-catalog）。
 +.catalog.openclaw.ai
+# 小米路由/米家管理面：fake-ip 下设备管理与米家联动失败（国内域名，real-ip 直连即可）
++.miwifi.com
++.market.xiaomi.com

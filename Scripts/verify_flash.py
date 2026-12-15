@@ -282,7 +282,7 @@ expected.each do |path, wanted|
 end
 # 订阅源域名必须返回真实 IP 且走国内 DoH 直连，否则首启拉订阅会死锁（兼容 blacklist 与 rule 两种格式）。
 fake_filter = Array(v.dig('dns', 'fake-ip-filter'))
-required_fake = ['+.tohno-0.top', '+.de5.net', '+.catalog.openclaw.ai']
+required_fake = ['+.tohno-0.top', '+.de5.net', '+.catalog.openclaw.ai', '+.miwifi.com', '+.market.xiaomi.com']
 missing_fake = required_fake.reject do |d|
   bare = d.delete_prefix('+.')
   fake_filter.include?(d) || fake_filter.include?("DOMAIN-SUFFIX,#{bare},real-ip")
