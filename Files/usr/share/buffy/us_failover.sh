@@ -2,64 +2,95 @@
 # 美国线路兜底切换（26.11.15 实机：优质服务商 4 个美国节点全掉线后，
 # 「美国自动」仍停在已死的 [优]United States 02，[备] 节点健康却不被选中）。
 # 每 2 分钟检查两个组：
-#   1) 美国自动（url-test）：当前节点不在组延迟测试结果里 → 切到存活的 [备] 节点，
-#      没有 [备] 就切到组内任一存活节点；
-#   2) 美国策略（select）：若被手动钉在某个单节点且该节点已死 → 切回「美国自动」。
+#   1) 美国自动（url-test）：当前节点不在组延迟测试结果里（或延迟为 0）→ 优先切到存活的
+#      US-Oracle / [备] 节点，没有则切到组内任一存活节点；
+#   2) 美国策略（select）：若被手动钉在属于「美国自动」的单节点且该节点已死 → 切回「美国自动」。
 # 只动这两个组的选中项，不改订阅、不改规则；核心未运行时直接退出。
 # 日志：/tmp/us_failover.log
 
-API='http://127.0.0.1:9090'
 LOG='/tmp/us_failover.log'
 TEST_URL='https%3A%2F%2Fcp.cloudflare.com%2Fgenerate_204'
+# 组名 URL 编码（中文必须转义，否则 API 返回 404）
+G_AUTO='%E7%BE%8E%E5%9B%BD%E8%87%AA%E5%8A%A8'   # 美国自动（url-test）
+G_POLICY='%E7%BE%8E%E5%9B%BD%E7%AD%96%E7%95%A5' # 美国策略（select）
 
 log() { echo "$(date '+%F %T') $*" >>"$LOG"; }
 
-# 防重入：上一轮延迟测试未结束时跳过本轮
-LOCK='/tmp/us_failover.lock'
-mkdir "$LOCK" 2>/dev/null || exit 0
-trap 'rmdir "$LOCK" 2>/dev/null' EXIT
+# 防重入：优先使用内核 flock（SIGTERM/SIGKILL 不留死锁）；无 flock 环境回退 mkdir
+LOCK='/tmp/.us_failover.lock'
+if command -v flock >/dev/null 2>&1; then
+	exec 9>"$LOCK"
+	flock -n 9 || exit 0
+else
+	mkdir "$LOCK.d" 2>/dev/null || exit 0
+	trap 'rmdir "$LOCK.d" 2>/dev/null' EXIT INT TERM
+fi
 
-pidof clash >/dev/null 2>&1 || exit 0
+if [ -f "$LOG" ] && [ "$(wc -c < "$LOG")" -gt 204800 ]; then : > "$LOG"; fi
+
+{ pidof clash >/dev/null 2>&1 || pgrep -f '[c]lash_meta' >/dev/null 2>&1; } || exit 0
 P="$(uci -q get openclash.config.dashboard_password 2>/dev/null)"
 [ -n "$P" ] || P="$(uci -q get openclash.@openclash[0].dashboard_password 2>/dev/null)"
 [ -n "$P" ] || exit 0
+CN_PORT="$(uci -q get openclash.config.cn_port 2>/dev/null)"
+case "$CN_PORT" in ''|*[!0-9]*) CN_PORT=9090 ;; esac
+API="http://127.0.0.1:${CN_PORT}"
 A="Authorization: Bearer $P"
 
-# $1=组名 $2=URL 编码组名 $3=兜底目标（可空）
-check_group() {
-	_now="$(curl -s -m4 -H "$A" "$API/proxies/$2" | sed -n 's/.*"now":"\([^"]*\)".*/\1/p')"
-	[ -n "$_now" ] || return 0
-	# 只在「当前选中项是具体节点」时检查；选中的是子组（如 美国自动）则交给子组自己处理
-	case "$_now" in
-		*US-Oracle*|*'[优]'*|*'[备]'*) ;;
-		*) return 0 ;;
-	esac
+# 组不存在时 curl 会拿到 404/空，统一按「本订阅没有该组」跳过
+_auto="$(curl -s -m4 -H "$A" "$API/proxies/$G_AUTO" 2>/dev/null)"
+case "$_auto" in *'"now"'*) ;; *) exit 0 ;; esac
+_now="$(printf '%s' "$_auto" | sed -n 's/.*"now":"\([^"]*\)".*/\1/p')"
+[ -n "$_now" ] || exit 0
 
-	_map="$(curl -s -m25 -H "$A" "$API/group/$2/delay?url=$TEST_URL&timeout=4000&expected=204" 2>/dev/null)"
-	case "$_map" in
-		''|*'"message":'*) log "$1: delay test empty/error, keep $_now"; return 0 ;;
-	esac
+# 单次延迟测试同时服务两个组：「美国自动」的成员就是全部美国节点
+_map="$(curl -s -m25 -H "$A" "$API/group/$G_AUTO/delay?url=$TEST_URL&timeout=4000&expected=204" 2>/dev/null)"
+case "$_map" in
+	''|*'"message":'*)
+		log "美国自动: 延迟测试无结果/报错，保持 $_now"
+		exit 0
+		;;
+esac
 
-	case "$_map" in
-		*"\"$_now\":"*) return 0 ;;
-	esac
+# 提取全部正延迟（>0）存活节点名（每行一个，字面匹配，避免 [优]/[备] 等正则元字符误判）
+_alive_all="$(printf '%s' "$_map" | tr -d '{}' | tr ',' '\n' \
+	| sed -n 's/^"\([^"]*\)":\([1-9][0-9]*\)$/\1/p')"
 
-	_target="$3"
-	if [ -z "$_target" ]; then
-		_target="$(printf '%s' "$_map" | tr ',' '\n' | grep -o '"[^"]*US-Oracle[^"]*":[0-9]' | head -n1 | sed 's/":[0-9]$//; s/^"//')"
-	fi
-	[ -n "$_target" ] || _target="$(printf '%s' "$_map" | tr ',' '\n' | grep -o '"[^"]*":[0-9]' | head -n1 | sed 's/":[0-9]$//; s/^"//')"
-	[ -n "$_target" ] || { log "$1: no alive member, keep $_now"; return 0; }
-	[ "$_target" = "$_now" ] && return 0
-
-	if curl -s -m5 -o /dev/null -w '%{http_code}' -X PUT -H "$A" -H 'Content-Type: application/json' \
-		--data "{\"name\":\"$_target\"}" "$API/proxies/$2" | grep -q '^204$'; then
-		log "$1: switch $_now -> $_target"
-	else
-		log "$1: switch failed $_now -> $_target"
-	fi
+_is_alive() {
+	[ -n "$_alive_all" ] && printf '%s\n' "$_alive_all" | grep -qxF -- "$1"
 }
 
-check_group '美国自动' '%E7%BE%8E%E5%9B%BD%E8%87%AA%E5%8A%A8' ''
-check_group '美国策略' '%E7%BE%8E%E5%9B%BD%E7%AD%96%E7%95%A5' '美国自动'
+if ! _is_alive "$_now"; then
+	# 1) 美国自动：当前节点已死 → 优先切到存活的 US-Oracle / [备] 节点，其次任意存活节点
+	_candidates="$(printf '%s\n' "$_alive_all" | grep -vxF -- "$_now")"
+	_target="$(printf '%s\n' "$_candidates" | grep -E 'US-Oracle|\[备\]' | head -n1)"
+	[ -n "$_target" ] || _target="$(printf '%s\n' "$_candidates" | head -n1)"
+	if [ -n "$_target" ]; then
+		if curl -s -m5 -o /dev/null -w '%{http_code}' -X PUT -H "$A" \
+			-H 'Content-Type: application/json' --data "{\"name\":\"$_target\"}" \
+			"$API/proxies/$G_AUTO" | grep -q '^204$'; then
+			log "美国自动: 切换 $_now -> $_target"
+		else
+			log "美国自动: 切换失败 $_now -> $_target"
+		fi
+	else
+		log "美国自动: 无存活节点，保持 $_now"
+	fi
+fi
+
+# 2) 美国策略：被钉在一个属于「美国自动」、但已经死掉的节点上 → 切回「美国自动」
+_policy="$(curl -s -m4 -H "$A" "$API/proxies/$G_POLICY" 2>/dev/null)"
+_pnow="$(printf '%s' "$_policy" | sed -n 's/.*"now":"\([^"]*\)".*/\1/p')"
+if [ -n "$_pnow" ] && [ "$_pnow" != "美国自动" ]; then
+	if printf '%s' "$_auto" | grep -Fq -- "\"$_pnow\"" && ! _is_alive "$_pnow"; then
+		if curl -s -m5 -o /dev/null -w '%{http_code}' -X PUT -H "$A" \
+			-H 'Content-Type: application/json' --data '{"name":"美国自动"}' \
+			"$API/proxies/$G_POLICY" | grep -q '^204$'; then
+			log "美国策略: 节点 $_pnow 已死，切回 美国自动"
+		else
+			log "美国策略: 切换失败 $_pnow -> 美国自动"
+		fi
+	fi
+fi
+
 exit 0

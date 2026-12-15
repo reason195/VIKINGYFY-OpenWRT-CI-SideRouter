@@ -38,7 +38,7 @@ fi
 # 客户端同域并发/重传查询时 dnsmasq 仍会跳过忙碌的 7874 转给公共 DNS，导致 DNS 泄漏
 # （26.11.24 实机 logread + bash.ws 实测证实）。旁路由自身已通过 /etc/config/network
 # 的 192.168.1.1 / 223.5.5.5 解析，无需 dnsmasq 兜底。
-DIR=$(awk -F '=' '/^conf-dir=/ {print $2}' /tmp/etc/dnsmasq.conf.* 2>/dev/null | head -1)
+DIR=$(awk -F '=' '/^conf-dir=/ {split($2, a, ","); print a[1]; exit}' /tmp/etc/dnsmasq.conf.* 2>/dev/null)
 [ -n "$DIR" ] || DIR="/tmp/dnsmasq.d"
 if [ -f "$DIR/60-fallback.conf" ]; then
   rm -f "$DIR/60-fallback.conf"

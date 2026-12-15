@@ -24,13 +24,17 @@
 # 退出码：0 = 覆盖层、首启效果及 Clash 运行配置全部通过；1 = 不一致（一般运行时漂移不计入）。
 
 import argparse
+import errno
 import os
 import re
 import shlex
 import subprocess
 import sys
 
-import paramiko
+try:
+    import paramiko
+except ImportError:
+    paramiko = None
 
 try:
     sys.stdout.reconfigure(encoding="utf-8")  # 避免 Windows GBK 控制台崩溃
@@ -48,6 +52,7 @@ SKIP_ON_ROUTER = {
     "etc/uci-defaults/94-buffy-credentials.sh",
     "etc/uci-defaults/95-buffy-idle-services.sh",
     "etc/uci-defaults/96-tailscale-panel-fix.sh",
+    "etc/uci-defaults/97-maofan-theme.sh",
 }
 
 # 构建期会与软件包默认配置合并/追加的文件：路由器上可能多出重复块或追加的包用户行。
@@ -103,11 +108,19 @@ def local_bytes(files_dir: str, rel: str) -> bytes:
 
 
 def router_bytes(path: str):
-    try:
-        with ssh_sftp().open(path, "rb") as f:
-            return f.read()
-    except IOError:
-        return None
+    for attempt in range(2):
+        try:
+            with ssh_sftp().open(path, "rb") as f:
+                return f.read()
+        except IOError as ex:
+            if getattr(ex, "errno", None) == errno.ENOENT:
+                return None
+            _SSH["sftp"] = None
+            if attempt == 0:
+                ssh_cli(force=True)
+            else:
+                return None
+    return None
 
 
 def git_index_mode(files_dir: str, rel: str):
@@ -163,7 +176,9 @@ def compare_file(files_dir: str, rel: str):
             extra = len(rt) - len(lt)
             return "OK(合并)", f"本地 {len(lt)} 行全部就位" + (f"，路由器多 {extra} 行（包默认追加）" if extra > 0 else "")
         missing = [x for x in lt if x not in rt]
-        return "FAIL(合并)", "缺失行: " + " | ".join(x[:60] for x in missing[:5])
+        if missing:
+            return "FAIL(合并)", "缺失行: " + " | ".join(x[:60] for x in missing[:5])
+        return "FAIL(合并)", "行顺序不一致（所有本地行均存在但相对顺序不符）"
 
     lt = lb.decode("utf-8", "replace")
     rt = rb.decode("utf-8", "replace")
@@ -316,8 +331,10 @@ default = groups.find { |g| g.is_a?(Hash) && g['name'] == '默认代理' }
 us_auto = groups.find { |g| g.is_a?(Hash) && g['name'] == '美国自动' }
 us_first = groups.find { |g| g.is_a?(Hash) && g['name'] == '美国优先' }
 expected_first = us_auto ? '美国优先' : '自动选择'
+us_proxies = us_first ? Array(us_first['proxies']) : []
 default_ok = default && Array(default['proxies']).first == expected_first &&
-             (!us_auto || (us_first && us_first['type'] == 'fallback' && Array(us_first['proxies']) == ['美国自动', '自动选择']))
+             (!us_auto || (us_first && us_first['type'] == 'fallback' &&
+                           (us_proxies == ['美国自动', '自动选择'] || us_proxies == ['美国自动', '自动选择', '备用策略'])))
 puts(default_ok ? 'PASS proxy-groups.default-auto' : "FAIL proxy-groups.default-auto: 期望首项 #{expected_first}，实得 #{default && Array(default['proxies']).first.inspect}")
 auto = groups.find { |g| g.is_a?(Hash) && g['name'] == '自动选择' }
 auto_ok = auto && auto['type'] == 'url-test' && auto['include-all'] == true \
@@ -384,6 +401,9 @@ def check_uci_defaults():
         "custom_fakeip_filter": "1", "skip_proxy_address": "1",
         "bypass_gateway_compatible": "1",
         "enable_custom_dns": "1", "custom_name_policy": "1",
+        "ipv6_enable": "0", "ipv6_dns": "0",
+        "append_wan_dns": "0", "append_default_dns": "0",
+        "enable_redirect_dns": "1", "store_fakeip": "1", "dnsmasq_noresolv": "1",
         "enable_meta_sniffer": "1", "enable_meta_sniffer_pure_ip": "1",
         "geo_auto_update": "1", "geoip_auto_update": "1", "geosite_auto_update": "1",
         "geoasn_auto_update": "1", "chnr_auto_update": "1",
@@ -397,6 +417,10 @@ def check_uci_defaults():
     mism = [f"{k}: 期望{v!r}≠实际{d.get('openclash.config.' + k)!r}"
             for k, v in expected.items() if d.get("openclash.config." + k) != v]
     mism.extend(check_dns_servers(d))
+    mod_sec = find_named_section(d, "openclash.@config_overwrite", "OC_SelfHeal_AntiLeak")
+    if not (mod_sec and d.get(mod_sec + ".enable") == "1" and d.get(mod_sec + ".type") == "file"):
+        mod_enable = d.get(mod_sec + ".enable") if mod_sec else None
+        mism.append(f"覆写模块 OC_SelfHeal_AntiLeak 未登记/未启用（enable={mod_enable!r}）")
     dash_pw = d.get("openclash.config.dashboard_password")
     api_sec = "openclash.@authentication[0]"
     api_en = d.get(f"{api_sec}.enabled")
@@ -458,7 +482,8 @@ def check_uci_defaults():
         'grep -q "TS_IP4=" /usr/sbin/tailscale_helper && echo helper_ok || echo helper_missing; '
         'test -x /etc/fw4-ts-snat.sh && echo snat_exec_ok || echo snat_exec_missing; '
         'if [ -f /usr/share/rpcd/acl.d/luci-app-tailscale.json ]; then '
-        'grep -q \'"/sbin/logread"\' /usr/share/rpcd/acl.d/luci-app-tailscale.json && echo acl_ok || echo acl_missing; '
+        'grep -q \'"/sbin/logread"\' /usr/share/rpcd/acl.d/luci-app-tailscale.json && '
+        'grep -q \'"/usr/libexec/logread-ubox"\' /usr/share/rpcd/acl.d/luci-app-tailscale.json && echo acl_ok || echo acl_missing; '
         'else echo acl_ok; fi; fi; echo CHECK_COMPLETE', timeout=15)
     ts_lines = ts_out.splitlines()
     if ts_err or not ts_lines or ts_lines[-1] != "CHECK_COMPLETE":
@@ -480,6 +505,14 @@ def check_uci_defaults():
         ok = not ts_issues
         results.append(("96-tailscale-panel-fix.sh", ok,
                         "helper 补丁、fw4 SNAT include 与日志页 ACL 均已就位" if ok else "; ".join(ts_issues)))
+
+    # 97-maofan-theme.sh：MaoFan 主题已激活
+    luci = uci_dump("luci")
+    theme_base = luci.get("luci.main.mediaurlbase")
+    theme_reg = luci.get("luci.themes.Maofan")
+    ok = theme_base == "/luci-static/maofan" and theme_reg == "/luci-static/maofan"
+    results.append(("97-maofan-theme.sh", ok,
+                    f"mediaurlbase={theme_base!r} Maofan={theme_reg!r}"))
 
     return results
 

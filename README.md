@@ -8,7 +8,7 @@
 - 目标：`qualcommax/ipq60xx`，aarch64
 - 角色：**旁路由**（不拨号、不发 DHCP），挂在主路由下做 LAN 内的转发网关 + DNS + OpenClash 代理节点
 - 登录地址：`192.168.1.2`，root 密码由 GitHub Secret `ROUTER_ROOT_PASSWORD` 注入；主路由为 `192.168.1.1`
-- 构建：每日 00:17（北京时间）检查上游 [VIKINGYFY/immortalwrt](https://github.com/VIKINGYFY/immortalwrt)（main 分支），有更新才自动编译并发布 release；提前到午夜并错开整点，是为了让 release 赶在旁路由 10:07 自动升级之前产出（GitHub 定时实测延迟 2~6 小时，详见 CHANGELOG 26.11.19）；旧 release 自动清理只留 5 个（本仓库独立计数）
+- 构建：由 `hp-g42` 外部 systemd timer（`ci-dispatch.timer`）每日 **00:20（北京时间 / 16:20Z）** 通过 `workflow_dispatch`（`SKIP_IF_NO_UPDATE=true`）触发，检查上游 [VIKINGYFY/immortalwrt](https://github.com/VIKINGYFY/immortalwrt) 的 **`owrt` 分支**，有更新才自动编译并发布 release；旧 release 自动清理只留 5 个（本仓库独立计数）
 
 > ⚠️ 新仓库首次构建前必须重配 Secrets，缺失会直接终止构建：
 > `ROUTER_ROOT_PASSWORD`、`HP_ADDRESS`、`HP_UUID`、`MAIN_AIRPORT_SUB`、`BACKUP_AIRPORT_SUB`。
@@ -19,16 +19,16 @@
 
 | 项 | 本固件的行为 |
 |---|---|
-| 出口 | `lan` 静态 `192.168.1.2/24` + `gateway 192.168.1.1`，无 wan/wan6/modem 接口，不再 PPPoE 拨号 |
+| 出口 | `lan` 静态 `192.168.1.2/24` + `gateway 192.168.1.1`，无 wan/wan6/modem 接口，不再 PPPoE 拨号；新增 `lan6`（`dhcpv6` / `reqprefix=no` / `peerdns=0`）向主路由获取公网 IPv6 供 Tailscale IPv6 P2P 穿透 |
 | LAN 口 | 原 `wan` 物理口并入 `br-lan`，4 个口全部当交换口用 |
 | DHCP/RA | 全部关闭（`dhcpv4/ra/dhcpv6/ndp = disabled`，不是 `ignore`——`ignore` 会连 dnsmasq 的 DNS 一起摘掉），地址与网关由主路由下发 |
-| DNS | 本机 dnsmasq 继续在 br-lan 上服务，上游指向 OpenClash（`127.0.0.1#7874`），`authoritative` 已关 |
-| 接管方式 | 固件本身两种都支持，**当前部署是「全局接管」**：主路由（Cudy WR3600H）的 DHCP 把 `default_gateway` 与 `dns1` 都下发成 `192.168.1.2`，所以全网 IPv4 默认经过本机，不需要逐台手动设置。代价是本机成了 IPv4 的单点——自动刷机/重启那一两分钟内全家断网，客户端要续租或重试才恢复（`dns2=223.5.5.5` 只兜底解析，兜底时 fake-ip 静默失效）。想退回「手动 opt-in」：把主路由 `services/dhcp` 的 `default_gateway`/`dns1` 改回 `192.168.1.1` 即可，本固件无需改动 |
-| IPv6 | 本机不发 RA，且内核在 `forwarding=1` 时不采纳 RA → 本机一般无全局 IPv6；客户端 IPv6 由主路由 RA/RDNSS 直接下发，**不经本机、不走代理**（当前部署接受这一条：有 AAAA 的站点优先走 v6 直连，出境 v6 到 Google/GitHub 受阻时表现为 TLS 握手被断，而不是代理故障） |
+| DNS | 本机 dnsmasq 继续在 br-lan 上服务，唯一上游锁定 OpenClash（`127.0.0.1#7874`，不再写 `60-fallback.conf` 兜底，避免 DNS 泄漏），`authoritative=0`、`filter_aaaa=1`、`localuse=0`（旁路由自身解析直走 `network.lan` 的 `192.168.1.1`/`223.5.5.5`，避免 OpenClash 启动前自身无 DNS） |
+| 接管方式 | 适配 **主路由当默认网关 + `198.18.0.0/16` 静态路由指向旁路由（`192.168.1.2`）** 架构（亦兼容传统全局网关接管）：客户端 DNS 指向 `192.168.1.2`，国内/直连域名拿真实 IP 直走主路由，代理域名拿 `198.18.x.x` fake-ip 经静态路由送进旁路由代理（境外域名不入 fake-ip 白名单，Google Play 下载域名在 `fake-ip-filter-mode: rule` 下置顶返回 fake-ip） |
+| IPv6 | 客户端 IPv6 不经旁路由代理（`filter_aaaa=1` + OpenClash `ipv6_enable=0`/`ipv6_dns=0`）；旁路由自身通过 `lan6` 获取公网 IPv6 用于 Tailscale P2P 直连，由 `/etc/fw4-ipv6-protect.sh` 阻断外部非授权 IPv6 入站（仅放行 link-local/ULA、ICMPv6 与 Tailscale 41641） |
 | DDNS + 证书 | **整体移除**：`/etc/config/ddns`、`/etc/config/acme`、`Files/usr/lib/acme/`（vendored dns_duckdns 插件）、`cert_check.sh` 与相关包全删。旁路由不是边缘设备，既取不到公网地址，也没有对外服务的域名 |
-| 防火墙 | 清除引用已删除接口的 `wan` 区域与 `Allow-WAN-*-v6` 规则（残留会让 fw4 整表加载失败）；保留硬件流卸载；`rp_filter=0` 放行同口非对称转发。FullCone 已随 NAT 角色一起移除 |
+| 防火墙 | 清除引用已删除接口的 `wan` 区域与规则/转发/重定向（残留会让 fw4 加载异常）；保留硬件流卸载；`rp_filter=0`、`send_redirects=0` 放行同口非对称转发；`openclash_custom_firewall_rules.sh` 放行 Tailscale UDP 41641 / STUN 3478 绕过 TProxy；FullCone 已随 NAT 角色一起移除 |
 
-外部访问：**首选 Tailscale 子网路由**（26.11.22 起改为**官方包 + LuCI 面板**方案）。固件编译包含 `tailscale` + `luci-app-tailscale-community` + 中文包，管理页在 LuCI **「系统 → Tailscale」**，可在网页上看状态、登录、开关子网路由、改参数。配置在 `/etc/config/tailscale`（`Files/etc/config/tailscale`）：`enabled=1`、`accept_dns=0`（保护 clash 的 fake-ip 分流）、`advertise_routes=192.168.1.0/24`、`authkey` 由 Secret `TAILSCALE_AUTHKEY` 注入——所以刷机仍自动登录，自动化不丢。手机/电脑装客户端登录同一账号后，外网可直接 `ssh root@192.168.1.2`、访问 `http://192.168.1.1` / `http://192.168.1.2` 与 LAN 内任何服务——不依赖公网 IPv4（本线路是 CGNAT）、不开 IPv6，`accept_dns=0` 保证 DNS 仍走 dnsmasq → OpenClash 分流。
+外部访问：**首选 Tailscale 子网路由**（26.11.22 起改为**官方包 + LuCI 面板**方案）。固件编译包含 `tailscale` + `luci-app-tailscale` + 中文包，管理页在 LuCI **「系统 → Tailscale」**，可在网页上看状态、登录、开关子网路由、改参数。配置在 `/etc/config/tailscale`（`Files/etc/config/tailscale`）：`enabled=1`、`accept_dns=0`（保护 clash 的 fake-ip 分流）、`advertise_routes=192.168.1.0/24`、`--advertise-tags=tag:router`、`authkey` 由 Secret `TAILSCALE_AUTHKEY` 注入；`96-tailscale-panel-fix.sh` 补齐 `tailscale0` IPv4 与 `/etc/fw4-ts-snat.sh` SNAT include，日志页 ACL 由覆盖层 `Files/usr/share/rpcd/acl.d/luci-app-tailscale.json` 授权。手机/电脑装客户端登录同一账号后，外网可直接 `ssh root@192.168.1.2`、访问 `http://192.168.1.1` / `http://192.168.1.2` 与 LAN 内任何服务。
 
 > 历史：26.11.19~21 用的是「官方静态二进制放 /overlay + 自建 init/bootstrap」方案，26.11.22 切换到面板方案后已移除自建的 `/etc/init.d/tailscaled`、`tailscale_bootstrap.sh` 与对应 cron；防火墙也不再自建 tailscale zone（面板/tailscaled 通过 nftables 自管）。两套方案互斥，不要同时存在。
 
@@ -51,9 +51,9 @@
    }
    ```
 
-2. **Settings → Keys → Generate auth key**：勾选 **Reusable** + **Ephemeral**，并加上 tag `tag:router`。
-   - Ephemeral：节点离线后自动删除，避免每次刷机堆积 `owrt-1`/`owrt-2` 这类重名节点。
-3. 把新密钥更新到仓库 Secret `TAILSCALE_AUTHKEY`。下次刷机 bootstrap 用它登录，节点自带 tag，路由由 `autoApprovers` 自动批准，无需人工点击。
+2. **Settings → Keys → Generate auth key**：勾选 **Reusable**（**不勾选 Ephemeral**，节点离线保留为永久节点），并加上 tag `tag:router`。
+   - 节点身份跨刷机保留：`auto_upgrade.sh` 在默认重置刷机（`keep_config=0`）时通过 `sysupgrade -f` 仅携带 `/etc/tailscale/tailscaled.state`；保留配置刷机（`keep_config=1`）时由 `/lib/upgrade/keep.d/buffy-tailscale` 原生保留，避免每次刷机产生 `owrt-1`/`owrt-2`。
+3. 把新密钥更新到仓库 Secret `TAILSCALE_AUTHKEY`。下次刷机首启由面板 helper 用它登录，节点自带 tag，路由由 `autoApprovers` 自动批准，无需人工点击。
 
 当前节点若已用无 tag 的密钥登录，需等下次刷机（或手动 `tailscale up --authkey=<新密钥> --force-reauth`）才会带上 tag。
 
@@ -97,10 +97,11 @@
 
 ## 固件内置功能
 
-- **OpenClash**：核心 / 规则集 / GEO / 大陆白名单 / 面板均在构建期预置，刷机首启即用（首启规则集空缓存死锁已修复）；旁路网关兼容 `bypass_gateway_compatible=1` 随镜像固化，保留 `br-lan` 四口桥接；`默认代理` 首项为跨地区 `自动选择`（url-test，按延迟选最低存活节点，某地区全挂时自动落到其他地区）；内置覆写模块 `OC_SelfHeal_AntiLeak` 把 url-test/fallback/load-balance 组统一为 60s 健康检查、`expected-status: 204`、`empty-fallback: DIRECT`（全挂不断网、代价是直连），并把 `proxy-providers` 刷新降到 1h、健康检查 60s（26.11.14）；控制台登录密钥与 SOCKS5/HTTP(S) 认证由 `luci-app-openclash` 首启随机生成（旧版自造值在升级首启自动迁移），快照见 `/etc/openclash-credentials.txt`
+- **OpenClash**：核心 / 规则集 / GEO / 大陆白名单 / 面板均在构建期预置，刷机首启即用（首启规则集空缓存死锁已修复）；旁路网关兼容 `bypass_gateway_compatible=1` 随镜像固化，保留 `br-lan` 四口桥接；覆写钩子 `openclash_custom_overwrite.sh`（单次 Ruby 覆写）将 `默认代理` 首项设为 `美国优先`（`fallback`：美国自动 → 自动选择 → 备用策略，无「美国自动」时回退「自动选择」），存在「备用服务商」时注入「备用策略」并将「微软服务」首项固定为「备用策略」，并切换 `fake-ip-filter-mode: rule` 置顶 Google Play 下载域名走 fake-ip 与「谷歌服务」；内置覆写模块 `OC_SelfHeal_AntiLeak` 统一代理组与 provider 为 180s 健康检查、`timeout: 5000`、`expected-status: 204`、`empty-fallback: DIRECT`，provider 刷新 1h；控制台登录密钥与 SOCKS5/HTTP(S) 认证由 `luci-app-openclash` 首启随机生成，快照见 `/etc/openclash-credentials.txt`
+- **主题与空转服务**：默认主题为 **MaoFan（猫点饭）** 四件套（`97-maofan-theme.sh` 激活，保留 `bootstrap` 兜底）；`95-buffy-idle-services.sh` 停用无用的 `wpad`/`relayd`/`radius`/`odhcpd`/`router-tool`
 - **订阅域名自愈**：`sysupgrade -n` 会清空 `proxy_provider` 缓存，首启必须重拉订阅。构建期 `Scripts/openclash_sub_domains.py` 从 `MihomoPro.yaml` 的 `proxy-providers` 提取订阅域名，自动补进 `fake-ip-filter`（返回真实 IP）与 `nameserver-policy`（国内 DoH 直连），避免「拉不到订阅 → 代理起不来 → 无法解析 → 更拉不到」死锁（26.11.07 实机事故）；换机场不必手改列表
-- **DNS**：dnsmasq 备用上游（223.5.5.5 / 119.29.29.29 / 2400:3200::1）+ fake-ip 分流；国外域名经代理用境外 DoH 解析、国内走国内 DoH（`custom_name_policy`），避免 DNS 泄漏。旁路由**只走 IPv4**：`ipv6_enable=0`、`ipv6_dns=0`、dnsmasq `filter_aaaa=1` 固化在镜像里，内核不返回 AAAA、dnsmasq 直接丢弃 AAAA，客户端不会拿到真实 IPv6 绕过分流（26.11.14 实测泄漏路径）
-- **防火墙**：旁路由转发链路就位（无悬空 `wan` 区域、`lan` forward=ACCEPT、`ip_forward=1`、`rp_filter=0`）、硬件流量卸载
+- **DNS**：dnsmasq 唯一上游锁定 `127.0.0.1#7874`（`rc.local` 自动清理旧版 `60-fallback.conf`，`append_wan_dns=0` 防止直连泄漏）+ fake-ip 分流；国外域名经代理用境外 DoH 解析、国内走国内 DoH（`custom_name_policy`）；`localuse=0` 让旁路由自身解析直走主路由/公共 DNS，OpenClash 未就绪时也能拉订阅；客户端侧禁用 AAAA（`ipv6_enable=0`、`ipv6_dns=0`、`filter_aaaa=1`），避免客户端拿到真实 IPv6 绕过分流
+- **防火墙**：旁路由转发链路就位（无悬空 `wan` 区域/规则/转发、`lan` forward=ACCEPT、`ip_forward=1`、`rp_filter=0`、`send_redirects=0`）、硬件流量卸载、`/etc/fw4-ipv6-protect.sh` 保护 `lan6` 公网 IPv6 入站
 - **监控告警**：ntfy + Telegram 双通道（见下方脚本）
 
 ### 监控脚本（`Files/usr/share/buffy/`）
@@ -109,9 +110,9 @@
 |---|---|
 | `lib-buffy.sh` | 公共函数库（log/notify/resolve/代理探测） |
 | `boot_selfcheck.sh` | 开机自检：确认 OpenClash 核心 + 代理 204 就绪 |
-| `health_check.sh` | 每日体检：出口连通性/DNS/备用上游/防火墙转发链路/流量卸载 |
+| `health_check.sh` | 每日体检：出口连通性/DNS/防泄漏单上游/防火墙转发链路/流量卸载 |
 | `proxy_watch.sh` | 每小时代理 204 探测，失败告警（运行中守护） |
-| `us_failover.sh` | 每分钟兜底「美国自动」：当前节点掉线就切到存活节点；「美国策略」被钉在死节点时切回「美国自动」（26.11.15 实机） |
+| `us_failover.sh` | 每 2 分钟兜底「美国自动」：当前节点掉线就切到存活节点；「美国策略」被钉在死节点时切回「美国自动」（26.11.15 实机） |
 | `first_boot_download.sh` | 首启引导：更新 GEO/白名单/面板，幂等仅执行一次 |
 | `auto_upgrade.sh` | 每日 10:07 检查 GitHub 新 release，自动下载校验并 sysupgrade（见「路由器端自动升级」） |
 

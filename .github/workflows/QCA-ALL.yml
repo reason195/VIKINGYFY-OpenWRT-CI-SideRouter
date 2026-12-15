@@ -79,9 +79,10 @@ jobs:
           # 不加这一段时旁路由分支会读到 owrt 最近一次的构建哈希，判成「上游无更新」而永不产出 release，
           # 设备端则一直停在「没有属于本分支的 release」。WRT_REF 的净化方式必须与 WRT-CORE 完全一致。
           WRT_REF="${GITHUB_REF_NAME//\//-}"
-          LAST_TAG=$(gh release list --limit 30 --json tagName -q '.[].tagName' | grep "^IPQ60XX-WIFI-NO-VIKINGYFY-owrt-$WRT_REF-" | head -n 1)
+          LAST_TAG=$(gh release list --limit 30 --json tagName -q '.[].tagName' 2>/dev/null | grep -m 1 "^IPQ60XX-WIFI-NO-VIKINGYFY-owrt-$WRT_REF-" || true)
           if [ -n "$LAST_TAG" ]; then
-            echo "sha=$(gh release view "$LAST_TAG" --json body -q .body | grep -oP '(?<=提交：)[0-9a-f]+' | head -n 1)" >> $GITHUB_OUTPUT
+            LAST_SHA=$(gh release view "$LAST_TAG" --json body -q .body 2>/dev/null | grep -m 1 -oP '(?<=提交：)[0-9a-f]+' || true)
+            echo "sha=$LAST_SHA" >> $GITHUB_OUTPUT
           else
             echo "sha=" >> $GITHUB_OUTPUT
           fi
@@ -97,9 +98,9 @@ jobs:
           UPDATE=yes
           if [ -n "$LAST_SHA" ] && [ -n "$UP_SHA" ]; then
             # 短哈希先解析为完整 SHA，再走 compare API 判断（可正确处理 force-push/分叉）
-            FULL_SHA=$(gh api "repos/VIKINGYFY/immortalwrt/commits/$LAST_SHA" --jq .sha 2>/dev/null)
+            FULL_SHA=$(gh api "repos/VIKINGYFY/immortalwrt/commits/$LAST_SHA" --jq .sha 2>/dev/null || true)
             if [ -n "$FULL_SHA" ]; then
-              READ=$(gh api "repos/VIKINGYFY/immortalwrt/compare/$FULL_SHA...$UP_SHA" --jq '.status + " " + (.ahead_by|tostring)' 2>/dev/null)
+              READ=$(gh api "repos/VIKINGYFY/immortalwrt/compare/$FULL_SHA...$UP_SHA" --jq '.status + " " + (.ahead_by|tostring)' 2>/dev/null || true)
               STATUS=${READ%% *}
               AHEAD=${READ##* }
               if [ "$STATUS" = "identical" ]; then
@@ -184,7 +185,7 @@ jobs:
     name: Notify Build Result
     runs-on: ubuntu-latest
     needs: config
-    if: github.event_name == 'schedule' && (needs.config.result == 'success' || needs.config.result == 'failure')
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.event.inputs.SKIP_IF_NO_UPDATE == 'true')) && (needs.config.result == 'success' || needs.config.result == 'failure') }}
     permissions:
       contents: read
       actions: read
@@ -204,33 +205,32 @@ jobs:
           fi
           RESULT=${{needs.config.result}}
           RUN_URL="https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          WRT_REF="${GITHUB_REF_NAME//\//-}"
 
           if [ "$RESULT" = "success" ]; then
             EMOJI="🟢"
-            TITLE="固件编译完成"
-            RELEASE_URL=$(gh release list --limit 1 --json tagName,url -q '.[0].url' 2>/dev/null || true)
+            TITLE="旁路由固件编译完成"
+            RELEASE_URL=$(gh release list --limit 10 --json tagName,url -q ".[] | select(.tagName | startswith(\"IPQ60XX-WIFI-NO-VIKINGYFY-owrt-${WRT_REF}-\")) | .url" 2>/dev/null | head -n 1 || true)
             RELEASE_NOTE="发布：${RELEASE_URL:-无}"
           else
             EMOJI="🔴"
-            TITLE="固件编译失败"
+            TITLE="旁路由固件编译失败"
             RELEASE_NOTE=""
           fi
 
-          START=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at 2>/dev/null || true)
-          END=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .updated_at 2>/dev/null || true)
+          RUN_TIMES=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq '[.created_at, .updated_at] | @tsv' 2>/dev/null || true)
+          START="${RUN_TIMES%%$'\t'*}"
+          END="${RUN_TIMES#*$'\t'}"
           DURATION_NOTE=""
-          if [ -n "$START" ] && [ -n "$END" ]; then
+          if [ -n "$START" ] && [ -n "$END" ] && [ "$START" != "$END" ]; then
             DURATION_MIN=$(( ( $(date -d "$END" +%s) - $(date -d "$START" +%s) ) / 60 ))
             DURATION_NOTE="耗时：${DURATION_MIN} 分钟"
           fi
 
-          MSG="${EMOJI} ${TITLE}（定时任务）
-          配置：IPQ60XX-WIFI-NO
-          结果：${RESULT}
-          上游：VIKINGYFY/immortalwrt
-          ${RELEASE_NOTE}
-          ${DURATION_NOTE}
-          运行：${RUN_URL}"
+          MSG=$(printf '%s %s（定时任务）\n配置：IPQ60XX-WIFI-NO\n结果：%s\n上游：VIKINGYFY/immortalwrt' "$EMOJI" "$TITLE" "$RESULT")
+          [ -n "$RELEASE_NOTE" ] && MSG=$(printf '%s\n%s' "$MSG" "$RELEASE_NOTE")
+          [ -n "$DURATION_NOTE" ] && MSG=$(printf '%s\n%s' "$MSG" "$DURATION_NOTE")
+          MSG=$(printf '%s\n运行：%s' "$MSG" "$RUN_URL")
           curl -s --fail --max-time 30 -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
             -d "chat_id=${TELEGRAM_CHAT_ID}" \
             --data-urlencode "text=${MSG}"

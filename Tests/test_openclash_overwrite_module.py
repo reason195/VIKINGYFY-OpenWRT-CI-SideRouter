@@ -45,12 +45,14 @@ class OverwriteModuleTest(unittest.TestCase):
         self.assertIs(data["dns"]["ipv6"], False)
         provider = data["proxy-providers*"]["set"]
         self.assertEqual(provider["interval"], 3600)
-        self.assertEqual(provider["health-check"]["interval"], 60)
+        self.assertEqual(provider["health-check"]["interval"], 180)
+        self.assertEqual(provider["health-check"]["timeout"], 5000)
         self.assertEqual(provider["health-check"]["lazy"], False)
         self.assertEqual(provider["health-check"]["expected-status"], 204)
         group = data["<proxy-groups>*"]
         self.assertEqual(group["where"]["type"], "/^(url-test|fallback|load-balance)$/")
-        self.assertEqual(group["set"]["interval"], 60)
+        self.assertEqual(group["set"]["interval"], 180)
+        self.assertEqual(group["set"]["timeout"], 5000)
         self.assertEqual(group["set"]["lazy"], False)
         self.assertEqual(group["set"]["expected-status"], 204)
         self.assertEqual(group["set"]["empty-fallback"], "DIRECT")

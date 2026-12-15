@@ -14,23 +14,27 @@ PASS=0
 FAIL=0
 REPORT=""
 
-# 公共函数（log/notify/resolve/cert_expires_within 等）
+# 公共函数（log/notify/resolve 等）
 . /usr/share/buffy/lib-buffy.sh
 
-ok()  { PASS=$((PASS + 1)); REPORT="${REPORT}[OK]   $1\n"; log "[OK]   $1"; echo "[OK]   $1"; }
-bad() { FAIL=$((FAIL + 1)); REPORT="${REPORT}[FAIL] $1\n"; log "[FAIL] $1"; echo "[FAIL] $1"; }
-warn(){ REPORT="${REPORT}[WARN] $1\n"; log "[WARN] $1"; echo "[WARN] $1"; }
+ok()  { PASS=$((PASS + 1)); REPORT="${REPORT}[OK]   $1
+"; log "[OK]   $1"; echo "[OK]   $1"; }
+bad() { FAIL=$((FAIL + 1)); REPORT="${REPORT}[FAIL] $1
+"; log "[FAIL] $1"; echo "[FAIL] $1"; }
+warn(){ REPORT="${REPORT}[WARN] $1
+"; log "[WARN] $1"; echo "[WARN] $1"; }
 
+if [ -f "$LOG" ] && [ "$(wc -c < "$LOG")" -gt 204800 ]; then : > "$LOG"; fi
 log "=== health_check: start ==="
 
 # ---- 1. 出口连通性（旁路由：本机不拨号，一切经主路由） ----
 if ip -4 route show default 2>/dev/null | grep -q 'default'; then
 	ok "IPv4 默认路由存在"
-	GW=$(ip -4 route show default 2>/dev/null | awk '/default/ {print $3; exit}')
+	GW=$(ip -4 route show default 2>/dev/null | awk '/^default / {for(i=1;i<NF;i++) if($i=="via"){print $(i+1); exit}}')
 	if [ -n "$GW" ] && ping -4 -c 1 -W 2 "$GW" >/dev/null 2>&1; then
 		ok "IPv4 网关可达 ($GW)"
 	else
-		bad "IPv4 网关不可达"
+		bad "IPv4 网关不可达 (${GW:-未知})"
 	fi
 else
 	bad "IPv4 默认路由缺失"
@@ -67,6 +71,8 @@ if [ -n "$FALLBACK" ]; then
 	bad "dnsmasq 存在直连兜底上游 ($FALLBACK)，存在 DNS 泄漏风险"
 elif grep -q '^server=127.0.0.1#7874$' /tmp/etc/dnsmasq.conf.* 2>/dev/null; then
 	ok "dnsmasq 唯一上游已锁定为 127.0.0.1#7874（无外部直连兜底）"
+elif [ "$(uci -q get openclash.config.enable 2>/dev/null)" = "0" ] && [ ! -f /etc/.openclash-start-failed ]; then
+	warn "OpenClash 已手动停用，跳过 dnsmasq 7874 上游检查"
 else
 	bad "dnsmasq 未指向 127.0.0.1#7874"
 fi
@@ -96,8 +102,8 @@ fi
 LAN_FWD=""
 WAN_LEFT=""
 i=0
-while [ -n "$(uci -q get firewall.@zone[$i].name 2>/dev/null)" ]; do
-	ZNAME=$(uci -q get firewall.@zone[$i].name)
+while [ -n "$(uci -q get firewall.@zone[$i] 2>/dev/null)" ]; do
+	ZNAME=$(uci -q get firewall.@zone[$i].name 2>/dev/null)
 	[ "$ZNAME" = "wan" ] && WAN_LEFT=1
 	[ "$ZNAME" = "lan" ] && LAN_FWD=$(uci -q get firewall.@zone[$i].forward)
 	i=$((i + 1))
@@ -120,10 +126,13 @@ else
 fi
 
 # 客户端流量从 br-lan 进、又从同一个 br-lan 出，严格反向路径过滤会把这类非对称包直接丢弃。
-if [ "$(cat /proc/sys/net/ipv4/conf/all/rp_filter 2>/dev/null)" = "0" ]; then
-	ok "IPv4 rp_filter 已关闭"
+# 内核实际生效值为 max(all.rp_filter, br-lan.rp_filter)，两者都须为 0。
+RP_ALL=$(cat /proc/sys/net/ipv4/conf/all/rp_filter 2>/dev/null)
+RP_LAN=$(cat /proc/sys/net/ipv4/conf/br-lan/rp_filter 2>/dev/null)
+if [ "$RP_ALL" = "0" ] && [ "${RP_LAN:-0}" = "0" ]; then
+	ok "IPv4 rp_filter 已关闭 (all=0, br-lan=${RP_LAN:-0})"
 else
-	bad "IPv4 rp_filter 未关闭（旁路由同口转发会丢包）"
+	bad "IPv4 rp_filter 未关闭 (all=${RP_ALL:-?}, br-lan=${RP_LAN:-?})"
 fi
 
 if [ "$(cat /proc/sys/net/ipv6/conf/all/forwarding 2>/dev/null)" = "1" ]; then
@@ -156,7 +165,7 @@ fi
 # ---- 汇总 ----
 log "=== health_check: done (PASS=$PASS FAIL=$FAIL) ==="
 if [ "$FAIL" -gt 0 ]; then
-	notify "路由器体检异常" "$(printf '%b' "$REPORT" | head -c 2000)"
+	notify "旁路由体检异常" "$(printf '%s' "$REPORT" | head -n 40)"
 	exit 1
 fi
 exit 0

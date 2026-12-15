@@ -99,10 +99,23 @@ class OverwriteHookTest(unittest.TestCase):
             config_path.write_text(config, encoding="utf-8")
             helper = root / "ruby.sh"
             helper.write_text("ruby_edit() { :; }\n", encoding="utf-8")
+            yaml_shim = root / "oc_yaml_shim.rb"
+            yaml_shim.write_text(
+                "module OcYamlDump\n"
+                "  def dump(obj, io = nil)\n"
+                "    return File.write(io, super(obj)) if io.is_a?(String)\n"
+                "    super\n"
+                "  end\n"
+                "end\n"
+                "YAML.singleton_class.prepend(OcYamlDump)\n",
+                encoding="utf-8",
+            )
             script = root / "hook.sh"
             source = TARGET.read_text(encoding="utf-8")
             source = source.replace("/usr/share/openclash/ruby.sh",
                                     shlex.quote(helper.as_posix()))
+            source = source.replace("-rYAML -I /usr/share/openclash",
+                                    f"-r{shlex.quote(yaml_shim.as_posix())}")
             script.write_text(source, encoding="utf-8")
             result = subprocess.run(
                 [shutil.which("sh"), script.as_posix(), config_path.as_posix()],
@@ -111,6 +124,7 @@ class OverwriteHookTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr.decode())
             data = yaml.safe_load(config_path.read_text(encoding="utf-8"))
             groups = {g["name"]: g for g in data["proxy-groups"]}
+            self.assertIn("自动选择", groups)
             self.assertNotIn("default-selected", groups["国内流量"])
             self.assertNotIn("default-selected", groups["国外流量"])
 
@@ -237,7 +251,8 @@ class OverwriteHookTest(unittest.TestCase):
             for name in ("默认代理", "微软服务", "国内流量"):
                 self.assertIn("备用策略", groups[name]["proxies"])
             self.assertEqual(groups["默认代理"]["proxies"][0], "美国优先")
-            self.assertEqual(groups["微软服务"]["proxies"][0], "默认代理")
+            self.assertEqual(groups["美国优先"]["proxies"], ["美国自动", "自动选择", "备用策略"])
+            self.assertEqual(groups["微软服务"]["proxies"][0], "备用策略")
             self.assertEqual(groups["国内流量"]["proxies"][0], "直接连接")
 
 

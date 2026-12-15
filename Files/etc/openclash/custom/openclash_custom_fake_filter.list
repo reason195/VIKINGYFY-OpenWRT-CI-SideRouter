@@ -10,6 +10,11 @@
 # 这里的条目是离线兜底/已知机场。
 +.tohno-0.top
 +.de5.net
+# Tailscale 控制面/中继：必须真实 IP + 直连，fake-ip 会让 tailscaled 卡在 doLogin
+# （与 overwrite 钩子的同类注入互为双保险，钩子失效时仍有真实解析）
++.tailscale.com
++.tailscale.io
++.tailscale.net
 # 注：主路由做默认网关 + 198.18.0.0/16 静态路由指向旁路由的架构下，
 # github / jsdelivr / telegram 等境外域名不能放进 fake-ip-filter，否则客户端拿到
 # 真实 IP 后会直接经主路由出站并绕过旁路由代理。

@@ -50,21 +50,26 @@ _drop_wan_ref() { # $1=段类型(zone/rule) $2=匹配选项名 $3=匹配值
 	done
 }
 _drop_wan_ref zone name wan
-# 规则两个方向都要清：src='wan'（包自带的 Allow-WAN-*-v6）与 dest='wan'（端口转发类）
-# 都是对不存在接口的引用，留着任一个都会让 fw4 整表加载失败。
+# 规则、转发与重定向两个方向都要清：引用已删除的 wan 区域会让 fw4 报错或整表加载失败。
 _drop_wan_ref rule src wan
 _drop_wan_ref rule dest wan
+_drop_wan_ref forwarding src wan
+_drop_wan_ref forwarding dest wan
+_drop_wan_ref redirect src wan
+_drop_wan_ref redirect dest wan
 unset _round _hit _i
 
 # --- 注册 lan6 公网 IPv6 入站防护脚本 ---
 # 旁路由开启 lan6 获取公网 IPv6 供 Tailscale P2P 使用时，input_lan 默认放行所有
 # br-lan 入站，若主路由为 IPv6 中继模式会暴露 SSH/LuCI/DNS。此 include 在每次
-# fw4 reload 后将外部非授权 IPv6 丢弃，仅放行 link-local/ULA、ICMPv6、546 与 41641。
+# fw4 reload 后将外部非授权 IPv6 丢弃，仅放行 link-local/ULA、ICMPv6 与 41641。
 chmod +x /etc/fw4-ipv6-protect.sh 2>/dev/null
 if [ -z "$(uci -q get firewall.ipv6_protect)" ]; then
 	uci set firewall.ipv6_protect=include
 	uci set firewall.ipv6_protect.type='script'
 	uci set firewall.ipv6_protect.path='/etc/fw4-ipv6-protect.sh'
+	uci set firewall.ipv6_protect.fw4_compatible='1'
+	uci set firewall.ipv6_protect.enabled='1'
 fi
 
 uci commit firewall

@@ -4,7 +4,8 @@ config interface 'loopback'
 	list ipaddr '127.0.0.1/8'
 
 config globals 'globals'
-	option dhcp_default_duid '00040f3ac6faa75a588a94b39ea76e7b7828'
+	# 与主路由不同的独立 DUID，避免 lan6 DHCPv6 客户端与主路由发生 DUID 冲突（RFC 8415）
+	option dhcp_default_duid '00040f3ac6faa75a588a94b39ea76e7b7829'
 	option packet_steering '0'
 
 # 旁路由：wan 口不再拨号，并入 br-lan 当作第 4 个 LAN 口。
