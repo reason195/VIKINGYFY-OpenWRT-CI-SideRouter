@@ -1,4 +1,4 @@
-# nikki mixin：国内直连 + 本地直连（26.11.20 补）
+# nikki mixin：国内直连 + 本地直连（26.11.20 补）+ Google Play 下载域名走代理（26.12.23 补）
 #
 # nikki-rules 会被前置到订阅配置的 rules 之前（/etc/init.d/nikki 的 yq 合并：
 # .rules = .nikki-rules + .rules）。订阅本身只有 MATCH,PROXY，不加这些则国内
@@ -8,8 +8,25 @@
 # fake-ip 白名单在 uci 的 fake_ip_filters（geosite:cn / geosite:private），
 # 国内域名拿真实 IP，避免 fake-ip 下每条连接都要核心再解析一次。
 #
+# Google Play 下载/更新域名（gvt1/gvt2/gvt3、-cn 变体、googleapis.cn、
+# xn--ngstr-lra8j.com、dl.google.com）：必须排在国内直连之前，且 uci 里
+# fake_ip_filter_mode=rule 把它们置顶为 fake-ip —— 否则 geosite:cn 会把
+# gvt2-cn.com 这类域名解析成国内 CDN IP 并直连，Play 下载卡死（26.12.23 实测
+# gvt2-cn.com -> 120.233.71.235 直连失败；OpenClash 时代同一问题见
+# openclash_custom_domain_dns_policy.list）。
+#
 # 注意：nikki 出厂 enabled='0'，主代理栈是 OpenClash；两者端口重叠不能同开。
 nikki-rules:
+  # Google Play 下载/更新域名（排在 GEOSITE,cn 之前）
+  - DOMAIN-SUFFIX,googleapis.cn,PROXY
+  - DOMAIN-SUFFIX,xn--ngstr-lra8j.com,PROXY
+  - DOMAIN-SUFFIX,gvt1.com,PROXY
+  - DOMAIN-SUFFIX,gvt2.com,PROXY
+  - DOMAIN-SUFFIX,gvt3.com,PROXY
+  - DOMAIN-SUFFIX,gvt1-cn.com,PROXY
+  - DOMAIN-SUFFIX,gvt2-cn.com,PROXY
+  - DOMAIN-SUFFIX,gvt3-cn.com,PROXY
+  - DOMAIN,dl.google.com,PROXY
   # 本地/局域网直连
   - DOMAIN-SUFFIX,lan,DIRECT
   - DOMAIN-SUFFIX,local,DIRECT

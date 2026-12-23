@@ -1,3 +1,22 @@
+# 变更记录（2026-12-23）：Nikki 下 Google Play 下载失败修复（fake-ip rule 模式 + 下载域名置顶 PROXY）
+
+**现象**：旁路由切到 Nikki 后 Google Play 应用下载卡住/失败（Play 页面、登录正常）。
+
+**根因**：`fake-ip-filter` 黑名单模式里列了 `geosite:cn`，Google Play 下载 CDN 域名 `gvt2-cn.com` 属于 geosite:cn → 被解析成国内 IP（实测 `120.233.71.235`）并按 `GEOSITE,cn,DIRECT` 直连；在「主路由当网关 + `198.18.0.0/16` 静态路由指向旁路由」架构下这类真实 IP 直连流量根本不进旁路由代理，下载卡死。OpenClash 时代同一问题已有修法（`openclash_custom_domain_dns_policy.list` + `fake-ip-filter-mode: rule`）。
+
+## 改动
+
+- `Files/etc/config/nikki`：`fake_ip_filter_mode='rule'`，`fake_ip_filters` 改为逐条规则：`gvt1/gvt2/gvt3`、`-cn` 变体、`googleapis.cn`、`xn--ngstr-lra8j.com`、`dl.google.com` 置顶 `fake-ip`；`lan/local`、`GEOSITE,private`、`GEOSITE,cn` 保持 `real-ip`。
+- `Files/etc/nikki/mixin.yaml`：`nikki-rules` 顶部（`GEOSITE,cn,DIRECT` 之前）加同组域名走 `PROXY`。
+- `Tests/test_nikki_defaults.py`：新增 fake-ip 规则顺序、mixin 规则顺序两条断言，原 `geosite:cn` 断言改为 `GEOSITE,cn,real-ip`；已用旧版文件反向验证（12 处子断言失败）。
+
+## 实测（2026-12-23，旁路由 192.168.1.2，固件 26.12.23-17.19.17）
+
+- 改前：`gvt2-cn.com` → `120.233.71.235`（真实国内 IP，直连）。
+- 改后：`gvt2-cn.com` → `198.18.1.9`、`gvt1-cn.com` → `198.18.1.4`、`xn--ngstr-lra8j.com` → `198.18.1.3`、`dl.google.com` → `198.18.0.246`；`baidu.com`/`taobao.com` 仍返回真实国内 IP。
+- mihomo `/connections`：`beacons.gvt2.com` 命中 `DomainSuffix gvt2.com → PROXY`；`dl.google.com` 透明路径下载 200 / 3.4s。
+- 实机 `/etc/nikki/mixin.yaml` 与仓库文件 md5 一致（`18661ac0…`）。
+
 # 变更记录（2026-12-23）：修 Nikki 预置资产触发占位符残留检查导致云编译失败
 
 **现象**：2026-12-22 两仓库 QCA-ALL 云编译都在 Settings.sh 尾部失败：`ERROR: 仍有未替换的占位符残留于: ./files/etc/nikki/run/GeoIP.dat ...`，固件未产出（设备停在 12-21 的 release）。
