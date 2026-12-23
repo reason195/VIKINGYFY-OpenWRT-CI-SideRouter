@@ -5,7 +5,7 @@
 # 流量全部走代理（26.11.20 实测国内 TTFB 1s+，淘宝 1.27s）。
 #
 # 生效前提：uci nikki.mixin.mixin_file_content='1'（本仓库出厂已置 1）。
-# fake-ip 白名单在 uci 的 fake_ip_filters（geosite:cn / geosite:private），
+# fake-ip 白名单在 uci 的 fake_ip_filters（rule 模式：逐条 fake-ip / real-ip），
 # 国内域名拿真实 IP，避免 fake-ip 下每条连接都要核心再解析一次。
 #
 # Google Play 下载/更新域名（gvt1/gvt2/gvt3、-cn 变体、googleapis.cn、
@@ -16,6 +16,8 @@
 # openclash_custom_domain_dns_policy.list）。
 #
 # 注意：nikki 出厂 enabled='0'，主代理栈是 OpenClash；两者端口重叠不能同开。
+# Tailscale 控制面/中继：fake-ip 下 tailscaled 会卡在 doLogin（OpenClash 时代实测），
+# 且 tailscale.com/controlplane 直连可达，故 fake-ip-filter 里 real-ip + 此处 DIRECT。
 nikki-rules:
   # Google Play 下载/更新域名（排在 GEOSITE,cn 之前）
   - DOMAIN-SUFFIX,googleapis.cn,PROXY
@@ -27,6 +29,10 @@ nikki-rules:
   - DOMAIN-SUFFIX,gvt2-cn.com,PROXY
   - DOMAIN-SUFFIX,gvt3-cn.com,PROXY
   - DOMAIN,dl.google.com,PROXY
+  # Tailscale 控制面/中继直连（与 OpenClash 时代一致）
+  - DOMAIN-SUFFIX,tailscale.com,DIRECT
+  - DOMAIN-SUFFIX,tailscale.io,DIRECT
+  - DOMAIN-SUFFIX,tailscale.net,DIRECT
   # 本地/局域网直连
   - DOMAIN-SUFFIX,lan,DIRECT
   - DOMAIN-SUFFIX,local,DIRECT

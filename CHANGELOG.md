@@ -1,3 +1,16 @@
+# 变更记录（2026-12-23）：Nikki 分流审查与 OpenClash 例外补齐
+
+**审查结果**：分流主体正确——30+ 国内站点（baidu/taobao/qq/bilibili/jd/12306/meituan/alicdn/byteimg/qpic/hdslb 等）全部 real-ip 直连；境外（google/youtube/github/x/telegram/openai/claude/netflix/wikipedia/docker 等）全部 fake-ip → PROXY；局域网/私有保留；UDP（QUIC）经 HY2 正常（手机 Play 下载已见 `xn--ngstr-lra8j.com` UDP 下行 283KB）。
+
+**补齐两处 OpenClash 时代的例外**（防回归）：
+- Tailscale 控制面/中继：fake-ip-filter `tailscale.com/io/net` → `real-ip`，规则置顶 `DOMAIN-SUFFIX,tailscale.*,DIRECT`（直连实测可达：controlplane 302、tailscale.com/log 200；router 上 tailscaled 被 cgroup 排除本就直连）。
+- `catalog.openclaw.ai` → `real-ip`（OpenClaw gateway 的 SSRF 防护拒绝 198.18.x，否则远程模型目录刷新失败；直连实测 404/0.6s）。
+
+## 仍需注意
+- 主路由当前在发 IPv6 RA（客户端有 `2409:8a5c:1403:4df9::/64`）；境外域名 AAAA 已被 mihomo 返回空，但硬编码 IPv6 / 客户端自带 DoH 仍可能绕过旁路由。建议主路由关 IPv6（与「IPv6 故意禁用防代理绕过」的既有约定一致）。
+- `us_failover.sh` / `proxy_watch.sh` / `health_check.sh` 仍按 OpenClash 逻辑判断（进程名 clash、`openclash.config.enable`），对 Nikki 不生效/静默跳过，需要再适配。
+- nikki `dns_nameserver='0'` 沿用 mihomo 默认 DoH（doh.pub / tls://223.5.5.5）；国内解析正常，境外域名走代理侧解析，无 DNS 泄漏。
+
 # 变更记录（2026-12-23）：Nikki 下 Google Play 下载失败修复（fake-ip rule 模式 + 下载域名置顶 PROXY）
 
 **现象**：旁路由切到 Nikki 后 Google Play 应用下载卡住/失败（Play 页面、登录正常）。

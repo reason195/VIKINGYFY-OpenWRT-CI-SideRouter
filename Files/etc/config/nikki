@@ -78,6 +78,12 @@ config mixin 'mixin'
 	list fake_ip_filters 'DOMAIN-SUFFIX,gvt2-cn.com,fake-ip'
 	list fake_ip_filters 'DOMAIN-SUFFIX,gvt3-cn.com,fake-ip'
 	list fake_ip_filters 'DOMAIN,dl.google.com,fake-ip'
+	# Tailscale 控制面/中继与 OpenClaw 目录：必须真实 IP（tailscaled fake-ip 会卡 doLogin；
+	# OpenClaw gateway 的 SSRF 防护拒绝 198.18.x，远程模型目录刷新会失败），直连可达
+	list fake_ip_filters 'DOMAIN-SUFFIX,tailscale.com,real-ip'
+	list fake_ip_filters 'DOMAIN-SUFFIX,tailscale.io,real-ip'
+	list fake_ip_filters 'DOMAIN-SUFFIX,tailscale.net,real-ip'
+	list fake_ip_filters 'DOMAIN-SUFFIX,catalog.openclaw.ai,real-ip'
 	list fake_ip_filters 'DOMAIN-SUFFIX,lan,real-ip'
 	list fake_ip_filters 'DOMAIN-SUFFIX,local,real-ip'
 	list fake_ip_filters 'GEOSITE,private,real-ip'

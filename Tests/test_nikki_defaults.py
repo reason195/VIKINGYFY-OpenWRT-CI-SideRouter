@@ -54,6 +54,27 @@ class NikkiDefaultsTest(unittest.TestCase):
                 self.assertIn(entry, filters)
                 self.assertLess(filters.index(entry), filters.index("GEOSITE,cn,real-ip"))
 
+    def test_tailscale_and_openclaw_real_ip(self):
+        """Tailscale 控制面与 OpenClaw 目录必须真实 IP（fake-ip 会卡 doLogin / 触发 SSRF 拒绝）。"""
+        filters = re.findall(r"list fake_ip_filters '([^']+)'", self.uci)
+        for entry in (
+            "DOMAIN-SUFFIX,tailscale.com,real-ip",
+            "DOMAIN-SUFFIX,tailscale.io,real-ip",
+            "DOMAIN-SUFFIX,tailscale.net,real-ip",
+            "DOMAIN-SUFFIX,catalog.openclaw.ai,real-ip",
+        ):
+            with self.subTest(entry=entry):
+                self.assertIn(entry, filters)
+                self.assertLess(filters.index(entry), filters.index("GEOSITE,cn,real-ip"))
+
+    def test_tailscale_rules_direct(self):
+        rules = re.findall(r"(?m)^\s*-\s*(\S.*?)\s*$", self.mixin)
+        cn_idx = rules.index("GEOSITE,cn,DIRECT")
+        for rule in ("DOMAIN-SUFFIX,tailscale.com,DIRECT", "DOMAIN-SUFFIX,tailscale.io,DIRECT"):
+            with self.subTest(rule=rule):
+                self.assertIn(rule, rules)
+                self.assertLess(rules.index(rule), cn_idx)
+
     def test_mixin_google_play_rules_before_cn(self):
         """mixin 规则里 Google Play 下载域名必须排在 GEOSITE,cn,DIRECT 之前并走 PROXY。"""
         rules = re.findall(r"(?m)^\s*-\s*(\S.*?)\s*$", self.mixin)
