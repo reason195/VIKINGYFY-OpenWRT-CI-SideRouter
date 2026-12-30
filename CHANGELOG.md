@@ -1,3 +1,22 @@
+# 变更记录（2026-12-31）：移除「美国优先」组，策略组首选对齐实机当前选择
+
+**变更**：删除覆写钩子注入的 fallback 组「美国优先」（此前为 `默认代理` 首项）及其所有引用；各 select 策略组的默认首选项改为与 192.168.1.2 实机当前选择一致。实机上「美国优先」已不是选中项（`默认代理` 手动选的是 `自动选择`），该组只多出一次 fallback 测速/切换。
+
+## 改动
+
+- `Files/etc/openclash/custom/openclash_custom_overwrite.sh`：整段删除「美国优先」注入（fallback 组创建、`默认代理` 首项指向它、备用策略把它追加为最后兜底成员）；`默认代理.proxies` 固定为 `[自动选择] + 原成员 + [直接连接]`（不再重复追加 `自动选择`）。备用策略段原先只固定「微软服务」，改为首选表 `%w[微软服务 人工智能 谷歌服务 苹果服务 社交平台]` → 首项固定 `备用策略`（组内没有该选项时跳过，换机场/无备用服务商不报错）。仍然不写 `default-selected`（26.11.19 国内流量被劫持事故的回归防线有效）。
+- `Scripts/verify_flash.py`：`proxy-groups.default-auto` 改为要求首项 `自动选择` 且不存在「美国优先」组。
+- `Tests/test_openclash_overwrite.py`：断言改为 `默认代理.proxies == [自动选择, 香港策略, 美国策略, 直接连接]`、无「美国优先」；备用服务商用例新增 人工智能/谷歌服务/苹果服务/社交平台/油管视频 组，断言前五组首项为 `备用策略`、不在表里的 `油管视频` 保持 `默认代理`。
+
+实机当前选择对齐（`/proxies` → `now`）：默认代理→自动选择；微软服务/人工智能/谷歌服务/苹果服务/社交平台→备用策略；国内流量/抖快书定位→直接连接；新闻媒体→美国策略；货币平台→狮城策略；地区策略→各「xx自动」；其余→默认代理（与订阅原顺序一致，无需干预）。
+
+## 实测（2026-12-31，旁路由 192.168.1.2）
+
+- 真实订阅副本 `/etc/openclash/config/MihomoPro.yaml` 试跑新钩子（`sh hook /tmp/t.yaml`，rc=0）：54 组，`HAS_US_FIRST=false`；默认代理→自动选择；微软服务/人工智能/谷歌服务/苹果服务/社交平台→备用策略；国内流量→直接连接；新闻媒体→美国策略；油管视频→默认代理。
+- 安装新钩子（md5 `22538da3…` 与仓库一致，旧版备份 `openclash_custom_overwrite.sh.bak.20261231`）并 `/etc/init.d/openclash restart`：`grep -c 美国优先 /etc/openclash/MihomoPro.yaml` = 0；clash 进程在、running。
+- 重启后 `/proxies` 与改前逐组比对：所有 select 组 `now` 完全不变（仅 url-test/load-balance 测速结果变化，属正常）；「美国优先」组已消失。
+- 连通性：baidu 200 / 0.16s；google 204 / 1.12s；出口 16.162.220.236（香港，`自动选择` 当前选中 `[优] Hong Kong 06`）。
+
 # 变更记录（2026-12-23）：Nikki 分流审查与 OpenClash 例外补齐
 
 **审查结果**：分流主体正确——30+ 国内站点（baidu/taobao/qq/bilibili/jd/12306/meituan/alicdn/byteimg/qpic/hdslb 等）全部 real-ip 直连；境外（google/youtube/github/x/telegram/openai/claude/netflix/wikipedia/docker 等）全部 fake-ip → PROXY；局域网/私有保留；UDP（QUIC）经 HY2 正常（手机 Play 下载已见 `xn--ngstr-lra8j.com` UDP 下行 283KB）。

@@ -185,12 +185,16 @@ class OverwriteHookTest(unittest.TestCase):
             self.assertEqual(data["proxy-providers"]["主订阅"]["override"]["client-fingerprint"], "chrome")
             self.assertEqual(data["proxy-providers"]["自定义指纹"]["override"]["client-fingerprint"], "safari")
             groups = {g["name"]: g for g in data["proxy-groups"]}
-            self.assertEqual(groups["默认代理"]["proxies"][0], "美国优先")
-            self.assertEqual(groups["美国优先"]["proxies"], ["美国自动", "自动选择"])
+            self.assertEqual(groups["默认代理"]["proxies"][0], "自动选择")
+            self.assertEqual(groups["默认代理"]["proxies"],
+                             ["自动选择", "香港策略", "美国策略", "直接连接"])
+            # 26.12.30：即使订阅含「美国自动」，也不再注入「美国优先」fallback 组
+            self.assertNotIn("美国优先", groups)
             self.assertNotIn("备用策略", groups)
 
     def test_backup_provider_group_injected(self):
-        """功能验证：存在「备用服务商」时注入「备用策略/备用自动」并挂进含「全球手动」的 select 组。"""
+        """功能验证：存在「备用服务商」时注入「备用策略/备用自动」，挂进含「全球手动」的 select 组，
+        并把 微软服务/人工智能/谷歌服务/苹果服务/社交平台 首项固定为「备用策略」（与实机当前选择一致）。"""
         if not shutil.which("ruby"):
             self.skipTest("requires ruby")
         config = (
@@ -204,6 +208,11 @@ class OverwriteHookTest(unittest.TestCase):
             "proxy-groups:\n"
             "  - {name: 默认代理, type: select, proxies: [香港策略, 美国策略, 全球手动, 直接连接]}\n"
             "  - {name: 微软服务, type: select, proxies: [默认代理, 美国策略, 全球手动, 直接连接]}\n"
+            "  - {name: 人工智能, type: select, proxies: [美国策略, 默认代理, 全球手动, 直接连接]}\n"
+            "  - {name: 谷歌服务, type: select, proxies: [默认代理, 美国策略, 全球手动, 直接连接]}\n"
+            "  - {name: 苹果服务, type: select, proxies: [默认代理, 美国策略, 全球手动, 直接连接]}\n"
+            "  - {name: 社交平台, type: select, proxies: [默认代理, 美国策略, 全球手动, 直接连接]}\n"
+            "  - {name: 油管视频, type: select, proxies: [默认代理, 美国策略, 全球手动, 直接连接]}\n"
             "  - {name: 国内流量, type: select, proxies: [直接连接, 全球手动]}\n"
             "  - {name: 全球手动, type: select, include-all: true}\n"
             "  - {name: 美国自动, type: url-test, proxies: [US-1]}\n"
@@ -250,9 +259,12 @@ class OverwriteHookTest(unittest.TestCase):
             self.assertEqual(groups["备用策略"]["use"], ["备用服务商"])
             for name in ("默认代理", "微软服务", "国内流量"):
                 self.assertIn("备用策略", groups[name]["proxies"])
-            self.assertEqual(groups["默认代理"]["proxies"][0], "美国优先")
-            self.assertEqual(groups["美国优先"]["proxies"], ["美国自动", "自动选择", "备用策略"])
-            self.assertEqual(groups["微软服务"]["proxies"][0], "备用策略")
+            self.assertEqual(groups["默认代理"]["proxies"][0], "自动选择")
+            self.assertNotIn("美国优先", groups)
+            for name in ("微软服务", "人工智能", "谷歌服务", "苹果服务", "社交平台"):
+                self.assertEqual(groups[name]["proxies"][0], "备用策略", name)
+            # 不在首选表里的组保持订阅原顺序（首项仍为 默认代理）
+            self.assertEqual(groups["油管视频"]["proxies"][0], "默认代理")
             self.assertEqual(groups["国内流量"]["proxies"][0], "直接连接")
 
 

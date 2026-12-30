@@ -325,17 +325,12 @@ missing_gp = gp_domains.reject do |domain|
   idx && (cn_idx.nil? || idx < cn_idx)
 end
 puts(missing_gp.empty? ? 'PASS dns.nameserver-policy.google-play' : "FAIL dns.nameserver-policy.google-play: missing_or_after_cn=#{missing_gp.inspect}")
-# 默认代理首项：存在「美国自动」时走「美国优先」fallback，否则回退「自动选择」。
+# 默认代理首项固定为跨地区「自动选择」；「美国优先」fallback 组已移除（26.12.30），不得再出现。
 groups = Array(v['proxy-groups'])
 default = groups.find { |g| g.is_a?(Hash) && g['name'] == '默认代理' }
-us_auto = groups.find { |g| g.is_a?(Hash) && g['name'] == '美国自动' }
-us_first = groups.find { |g| g.is_a?(Hash) && g['name'] == '美国优先' }
-expected_first = us_auto ? '美国优先' : '自动选择'
-us_proxies = us_first ? Array(us_first['proxies']) : []
-default_ok = default && Array(default['proxies']).first == expected_first &&
-             (!us_auto || (us_first && us_first['type'] == 'fallback' &&
-                           (us_proxies == ['美国自动', '自动选择'] || us_proxies == ['美国自动', '自动选择', '备用策略'])))
-puts(default_ok ? 'PASS proxy-groups.default-auto' : "FAIL proxy-groups.default-auto: 期望首项 #{expected_first}，实得 #{default && Array(default['proxies']).first.inspect}")
+has_us_first = groups.any? { |g| g.is_a?(Hash) && g['name'] == '美国优先' }
+default_ok = default && Array(default['proxies']).first == '自动选择' && !has_us_first
+puts(default_ok ? 'PASS proxy-groups.default-auto' : "FAIL proxy-groups.default-auto: 期望首项 自动选择 且无「美国优先」，实得 首项 #{default && Array(default['proxies']).first.inspect} 美国优先=#{has_us_first}")
 auto = groups.find { |g| g.is_a?(Hash) && g['name'] == '自动选择' }
 auto_ok = auto && auto['type'] == 'url-test' && auto['include-all'] == true \
           && auto['filter'].to_s.include?('DIRECT') && auto['filter'].to_s.include?('REJECT')
