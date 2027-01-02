@@ -7,7 +7,7 @@ name: QCA-ALL
 #CI计划
 on:
   #自动编译：每天 00:17（北京时间）检查上游源码是否有更新，无更新则跳过编译。
-  #提前到午夜并错开整点，让 release 赶在旁路由每日 10:07 的 auto_upgrade 窗口之前产出；
+  #提前到午夜并错开整点，让 release 赶在旁路由每日 04:07 的 auto_upgrade 窗口之前产出；
   #也兼容外部定时器通过 workflow_dispatch + SKIP_IF_NO_UPDATE=true 触发。
   schedule:
     - cron: '17 16 * * *'
