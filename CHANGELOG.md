@@ -1,3 +1,27 @@
+# 变更记录（2027-01-02）：OpenClash 全面优化（测速收敛、规则去重、接入 Facebook、正则与消噪）
+
+## 改动
+
+- `Files/etc/openclash/overwrite/OC_SelfHeal_AntiLeak`：
+  - `proxy-providers*`：订阅刷新 `interval` `3600 → 21600`（6h），健康检查 `interval` `180 → 600`、`lazy: true`。
+  - `<proxy-groups>*`：`interval` `180 → 300`、`lazy: true`（核心组 `自动选择` / `备用自动` 在覆写钩子内保持 `lazy: false` + `180`）。
+- `Files/etc/openclash/custom/openclash_custom_overwrite.sh`：
+  - `自动选择` 在存在「优质服务商」时改用 `use: ["优质服务商"]`（隔离「备用服务商」独享节点）。
+  - 规则去重：有 `oc-cn-domain` 时跳过重复的 `RULE-SET,China,real-ip`，并将 `nameserver-policy` 的 `geosite:cn,private,apple-cn` 拆分为 `rule-set:oc-cn-domain` + `geosite:private,apple-cn`。
+  - 补接已定义但未引用的 `RULE-SET,Facebook,社交平台` 与 `RULE-SET,FacebookIP,社交平台,no-resolve`。
+  - 修正节点过滤正则：占位符 `5x` 改为倍率正则 `(?:[2-9]|[1-9]\d)(?:\.\d+)?[x×倍]`，`马其它 → 马耳他`，`FilterOT` 中 `|台|新|日| → |台|新加坡|日|`（防误排新西兰）。
+  - 关闭 Mihomo 内置 `ntp`（由 OpenWrt `sysntpd` 统一校时）。
+  - `github.com` 规则源 `rule-providers` 补上 `proxy: 默认代理`（`oc-cn-domain` 维持 jsDelivr 直连）。
+  - `sniffer.skip-domain` 补齐 `+.tailscale.com` / `.io` / `.net`。
+- `Files/etc/uci-defaults/93-buffy-openclash.sh`：旁路由默认置 `intranet_allowed='0'`，消除无 WAN 区域时的启动告警。
+- `Tests/test_openclash_overwrite_module.py`：同步更新 `OC_SelfHeal_AntiLeak` 新阈值断言。
+
+## 实测（2027-01-02，旁路由 192.168.1.2）
+
+- Mihomo 启动解析耗时：`5999ms → 1922ms`（快约 3.1×）；`VmRSS`：`144.6 MB → 117.2 MB`。
+- `rule-providers`：39/40 `github.com` 规则源已配置 `proxy: 默认代理`；`Facebook` / `FacebookIP` 规则已生效；启动日志不再出现 `Only Intranet Allowed` 告警。
+- 实测分流与防泄漏：`whoami.akamai.net` → `172.253.0.26`（fake-ip `198.18.1.226`）、`browserleaks.com` 无真实 IP 泄漏、`google 204` `0.54s`、`myip.ipip.net` 广西移动直连 `0.13s`。
+
 # 变更记录（2027-01-02）：修复 DNS 泄漏、规则集误判与代理节点 DoH 解析
 
 **背景**：对主路由（`192.168.1.1`，Cudy WR3600H）与旁路由（`192.168.1.2`，OpenClash）进行分流与 DNS 泄漏全面排查，定位到规则集污染、海外 Apple 域名国内解析、`docker.io` 绕过代理及节点解析走明文 UDP 等问题（对应提交 `a27b920`）。

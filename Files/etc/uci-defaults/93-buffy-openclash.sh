@@ -185,5 +185,9 @@ if [ -s "$MODULE_FILE" ] && ! uci -q show openclash | grep -q "\.name='$MODULE_N
 fi
 unset MODULE_NAME MODULE_FILE
 
+# 旁路由无 wan 区域，关闭「仅允许内网」检测以消除启动日志中的 Get IPv4 WAN Interfaces 告警
+uci -q delete openclash.config.intranet_allowed
+uci set openclash.config.intranet_allowed='0'
+
 uci commit openclash
 exit 0

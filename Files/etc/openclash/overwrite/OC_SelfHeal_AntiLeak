@@ -1,11 +1,12 @@
 #!NAME = OC_SelfHeal_AntiLeak
-#!DESC = 代理组 180s 健康检查 + 空组回退直连 + provider 每小时刷新 + 关闭 IPv6 DNS
+#!DESC = 代理组 300s 懒加载健康检查 + 空组回退直连 + provider 6h 刷新/600s 懒测速 + 关闭 IPv6 DNS
 #!CONFIG = all
 
 # 说明（16-overwrite-module-format.md §16.1/§16.2）：
 # - [General] 在 yml_change.sh 之前写 UCI，等价于在 LuCI 里改插件设置；
 # - [YAML] 在 yml_change.sh / yml_rules_change.sh 之后合并进运行配置，优先于订阅原值；
 # - 段头必须有；本文件随固件镜像发布，首启由 /etc/uci-defaults/93-buffy-openclash.sh 登记。
+# - 核心组「自动选择」「备用自动」会在 openclash_custom_overwrite.sh 中保持 lazy: false + interval: 180。
 
 [General]
 ENABLE_RESPECT_RULES = 1
@@ -20,20 +21,20 @@ proxy-providers*:
   where:
     type: http
   set:
-    interval: 3600
+    interval: 21600
     health-check:
       enable: true
       url: 'https://cp.cloudflare.com/generate_204'
-      interval: 180
+      interval: 600
       timeout: 5000
-      lazy: false
+      lazy: true
       expected-status: 204
 <proxy-groups>*:
   where:
     type: '/^(url-test|fallback|load-balance)$/'
   set:
-    lazy: false
-    interval: 180
+    lazy: true
+    interval: 300
     timeout: 5000
     expected-status: 204
     empty-fallback: DIRECT
