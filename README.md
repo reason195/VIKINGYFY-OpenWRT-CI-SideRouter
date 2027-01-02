@@ -114,11 +114,11 @@
 | `proxy_watch.sh` | 每小时代理 204 探测，失败告警（运行中守护） |
 | `us_failover.sh` | 每 2 分钟兜底「美国自动」：当前节点掉线就切到存活节点；「美国策略」被钉在死节点时切回「美国自动」（26.11.15 实机） |
 | `first_boot_download.sh` | 首启引导：更新 GEO/白名单/面板，幂等仅执行一次 |
-| `auto_upgrade.sh` | 每日 10:07 检查 GitHub 新 release，自动下载校验并 sysupgrade（见「路由器端自动升级」） |
+| `auto_upgrade.sh` | 每日 04:07 检查 GitHub 新 release，自动下载校验并 sysupgrade（见「路由器端自动升级」） |
 
 ## 路由器端自动升级
 
-`Files/usr/share/buffy/auto_upgrade.sh` 由 cron 每日 10:07 触发，发现新的 release 后自动下载、校验 sha256 并 sysupgrade 刷入：
+`Files/usr/share/buffy/auto_upgrade.sh` 由 cron 每日 04:07 触发，发现新的 release 后自动下载、校验 sha256 并 sysupgrade 刷入：
 
 - 开关：`/etc/config/auto_upgrade` 的 `enabled`（**默认 1**）；`keep_config=0`（**默认**）→ `sysupgrade -n` **不保留配置刷机**，改为 `1` 才保留
 - 基线：`last_tag` 记录当前运行的 release tag；为空时读固件内 `/etc/buffy-version`（构建期由 `Settings.sh` 写入）作为运行版本，据此判断是否需要升级
