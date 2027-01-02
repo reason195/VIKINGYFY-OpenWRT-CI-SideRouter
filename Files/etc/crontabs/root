@@ -14,4 +14,4 @@
 5 * * * * /usr/share/buffy/proxy_watch.sh
 
 #每日检查 GitHub 新固件并自动升级（开关 /etc/config/auto_upgrade，日志 /tmp/auto_upgrade.log）
-7 10 * * * /usr/share/buffy/auto_upgrade.sh
+7 4 * * * /usr/share/buffy/auto_upgrade.sh
