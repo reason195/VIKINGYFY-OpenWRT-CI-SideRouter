@@ -1,3 +1,30 @@
+# 变更记录（2027-01-02）：修复 DNS 泄漏、规则集误判与代理节点 DoH 解析
+
+**背景**：对主路由（`192.168.1.1`，Cudy WR3600H）与旁路由（`192.168.1.2`，OpenClash）进行分流与 DNS 泄漏全面排查，定位到规则集污染、海外 Apple 域名国内解析、`docker.io` 绕过代理及节点解析走明文 UDP 等问题（对应提交 `a27b920`）。
+
+## 改动
+
+- `Files/etc/openclash/custom/openclash_custom_domain_dns_policy.list`：
+  - 新增 `+.whoami.akamai.net,+.browserleaks.com,+.docker.io,cbsnewshd-lh.akamaihd.net,f24hls-i.akamaihd.net,blzddist1-a.akamaihd.net` 强制走经代理的境外 DoH（`dns.cloudflare.com` / `dns.google`），覆盖 `666OS/China.mrs`、`oc-cn-domain.mrs`、`geosite:cn` 的误收条目。
+  - 将 `"geosite:cn,private,apple"` 改为 `"geosite:cn,private,apple-cn"`，仅 Apple 中国域名走国内 DoH，海外 Apple 域名（`apple.com`/`icloud.com` 等）跟随「苹果服务」代理策略走境外 DoH。
+- `Files/etc/openclash/custom/openclash_custom_overwrite.sh`：
+  - 将上述误收域名及 `docker.io` 置顶写入 `dns.fake-ip-filter`（`fake-ip`）与 `rules`（`默认代理`），并在遍历旧条目时过滤 `+.docker.io` / `DOMAIN-SUFFIX,docker.io,real-ip`（确保「主路由默认网关 + `198.18.0.0/16` 静态路由」架构下全内网设备访问 `docker.io` 均走代理）。
+  - 将 `dns.proxy-server-nameserver` 由明文 UDP `119.29.29.29`/`223.5.5.5` 升级为加密国内 DoH（`https://223.5.5.5/dns-query`、`https://1.12.12.12/dns-query`）。
+
+## 实机协同改动（主路由 192.168.1.1，不在本仓库）
+
+- DHCP 清空备选 DNS `dns2`（此前为 `192.168.1.1`，客户端并发/超时时会直接请求广西移动 DNS 造成泄漏），仅下发 `dns1 = 192.168.1.2`。
+- 关闭 LAN IPv6 中继（`cbid.network.lan.ipv6 = 0`），消除 IPv6 RDNSS/DHCPv6 DNS 泄漏及绕过旁路由风险。
+
+## 实测（2027-01-02，旁路由 192.168.1.2 & 客户端 HP-G42）
+
+- `whoami.akamai.net`：改前返回移动 DNS `111.12.63.3`；改后 Mihomo 解析返回 `172.253.2.28`，客户端返回 `198.18.1.226`（fake-ip）。
+- `browserleaks.com/ip`：改前直连暴露真实宽带 IP `117.181.17.80`；改后返回 `198.18.1.225` → 代理出口 `172.197.162.76`。
+- `index.docker.io`：改前为真实 AWS IP（默认网关为主路由的设备会绕过代理）；改后返回 `198.18.1.227`（fake-ip）。
+- `apple.com` / `icloud.com` 走 fake-ip + 境外 DoH；`www.apple.com.cn` 保持国内 CDN 直连（`120.240.79.66`）。
+- 国内直连：`myip.ipip.net` 返回广西移动 `117.181.17.97`（0.12s），`baidu.com` 200（0.096s）；国外代理：`api.ipify.org` `172.197.162.76`，`google.com/generate_204` 204（0.78s）。
+- `health_check.sh`：16/16 全部 `[OK]`；`auto_upgrade.keep_config` 已改回 `'0'`（随新 CI 固件恢复默认 `sysupgrade -n`）。
+
 # 变更记录（2026-12-31）：移除「美国优先」组，策略组首选对齐实机当前选择
 
 **变更**：删除覆写钩子注入的 fallback 组「美国优先」（此前为 `默认代理` 首项）及其所有引用；各 select 策略组的默认首选项改为与 192.168.1.2 实机当前选择一致。实机上「美国优先」已不是选中项（`默认代理` 手动选的是 `自动选择`），该组只多出一次 fallback 测速/切换。
