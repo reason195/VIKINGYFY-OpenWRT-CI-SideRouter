@@ -141,17 +141,30 @@ ruby -ryaml -rYAML -I /usr/share/openclash -E UTF-8 -e '
     ["DOMAIN-SUFFIX", "gvt3.com"],
     ["DOMAIN", "dl.google.com"],
   ]
+  # 修正 China.mrs / oc-cn-domain.mrs 误收的非大陆域名与 docker.io（确保混合网关架构下也走 fake-ip + 代理）
+  force_proxy_rules = [
+    ["DOMAIN-SUFFIX", "browserleaks.com"],
+    ["DOMAIN-SUFFIX", "whoami.akamai.net"],
+    ["DOMAIN-SUFFIX", "docker.io"],
+    ["DOMAIN", "cbsnewshd-lh.akamaihd.net"],
+    ["DOMAIN", "f24hls-i.akamaihd.net"],
+    ["DOMAIN", "blzddist1-a.akamaihd.net"],
+  ]
   dns = data["dns"]
   if dns.is_a?(Hash)
     old = Array(dns["fake-ip-filter"]).dup
     %w[+.tailscale.com +.tailscale.io +.tailscale.net].each do |d|
       old << d unless old.include?(d)
     end
-    out = gp_rules.map { |t, d| "#{t},#{d},fake-ip" }
+    out = (gp_rules + force_proxy_rules).map { |t, d| "#{t},#{d},fake-ip" }
+    dns["proxy-server-nameserver"] = [
+      "https://223.5.5.5/dns-query",
+      "https://1.12.12.12/dns-query",
+    ]
     append_rule = lambda { |r| out << r unless out.include?(r) }
     old.each do |item|
       s = item.to_s.strip
-      next if s.empty? || s == "MATCH,fake-ip"
+      next if s.empty? || s == "MATCH,fake-ip" || s == "+.docker.io" || s == "DOMAIN-SUFFIX,docker.io,real-ip"
       if s.end_with?(",real-ip") || s.end_with?(",fake-ip")
         append_rule.call(s)
       elsif s.start_with?("rule-set:")
@@ -184,6 +197,11 @@ ruby -ryaml -rYAML -I /usr/share/openclash -E UTF-8 -e '
   if rules.is_a?(Array)
     group_names = Array(data["proxy-groups"]).map { |g| g.is_a?(Hash) ? g["name"] : nil }.compact
     target = group_names.include?("谷歌服务") ? "谷歌服务" : "默认代理"
+    proxy_target = group_names.include?("默认代理") ? "默认代理" : target
+    force_proxy_rules.reverse_each do |t, d|
+      prefix = "#{t},#{d},"
+      rules.unshift("#{prefix}#{proxy_target}") unless rules.any? { |x| x.to_s.start_with?(prefix) }
+    end
     gp_rules.reverse_each do |t, d|
       prefix = "#{t},#{d},"
       rules.unshift("#{prefix}#{target}") unless rules.any? { |x| x.to_s.start_with?(prefix) }
