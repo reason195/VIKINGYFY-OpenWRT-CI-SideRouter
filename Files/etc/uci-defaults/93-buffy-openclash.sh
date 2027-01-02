@@ -80,11 +80,11 @@ uci set openclash.config.enable_meta_sniffer_pure_ip='1'
 uci -q delete openclash.config.geo_auto_update
 uci set openclash.config.geo_auto_update='1'
 uci -q delete openclash.config.geoip_auto_update
-uci set openclash.config.geoip_auto_update='1'
+uci set openclash.config.geoip_auto_update='0'
 uci -q delete openclash.config.geosite_auto_update
 uci set openclash.config.geosite_auto_update='1'
 uci -q delete openclash.config.geoasn_auto_update
-uci set openclash.config.geoasn_auto_update='1'
+uci set openclash.config.geoasn_auto_update='0'
 uci -q delete openclash.config.chnr_auto_update
 uci set openclash.config.chnr_auto_update='1'
 # 定时更新时刻表（小时/星期几）：add_cron() 的模板 "0 $(day_time) * * $(week_time) cmd" 依赖这些选项，
@@ -188,6 +188,10 @@ unset MODULE_NAME MODULE_FILE
 # 旁路由无 wan 区域，关闭「仅允许内网」检测以消除启动日志中的 Get IPv4 WAN Interfaces 告警
 uci -q delete openclash.config.intranet_allowed
 uci set openclash.config.intranet_allowed='0'
+
+# 延迟 10s 启动，避免冷启动时网口/上级路由未完全就绪导致首次测速报错
+uci -q delete openclash.config.delay_start
+uci set openclash.config.delay_start='10'
 
 uci commit openclash
 exit 0

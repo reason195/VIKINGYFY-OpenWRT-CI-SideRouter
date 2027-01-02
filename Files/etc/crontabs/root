@@ -1,7 +1,5 @@
 0 0 * * 1 /usr/share/openclash/openclash_geo.sh ipdb #openclash-cron-task
 0 2 * * 1 /usr/share/openclash/openclash_geo.sh geosite #openclash-cron-task
-0 1 * * 1 /usr/share/openclash/openclash_geo.sh geoip #openclash-cron-task
-0 3 * * 1 /usr/share/openclash/openclash_geo.sh geoasn #openclash-cron-task
 0 4 * * 1 /usr/share/openclash/openclash_chnroute.sh #openclash-cron-task
 
 #路由器全面体检（出口连通性/DNS/dnsmasq备用上游/防火墙转发链路/流量卸载），异常时 ntfy/Telegram 告警

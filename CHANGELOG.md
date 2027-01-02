@@ -1,3 +1,8 @@
+# 变更记录（2027-01-02）：精简 OpenClash UCI 自动更新项与延迟启动
+
+- `Files/etc/uci-defaults/93-buffy-openclash.sh`：`geoip_auto_update='0'`、`geoasn_auto_update='0'`（规则全走 `.mrs`，`GeoIP.dat`/`ASN.mmdb` 未引用），新增 `delay_start='10'`（避免冷启动网口未就绪）。
+- `Files/etc/crontabs/root`：移除对应的 `openclash_geo.sh geoip` 与 `geoasn` 周更任务。
+
 # 变更记录（2027-01-02）：OpenClash 全面优化（测速收敛、规则去重、接入 Facebook、正则与消噪）
 
 ## 改动
